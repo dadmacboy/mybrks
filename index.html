@@ -14,9 +14,10 @@
       <div class="mark">BM</div>
       <div>
         <div class="title">Building Manager Battle Binder</div>
-        <div class="subtitle">Personal electronic binder v1.3 · POCs · Buildings · QSRMax/USMCMax first</div>
+        <div class="subtitle">Personal electronic binder v1.5 · PIN lock · 2-hour backup reminder · POCs · Buildings · QSRMax/USMCMax first</div>
       </div>
     </div>
+    <button id="lockNowBtn" class="ghost hidden">Lock</button>
     <button id="installBtn" class="ghost hidden">Install</button>
   </header>
 
@@ -46,6 +47,8 @@
     <span>Personal tool only. Use official systems and local SOPs for official reporting.</span>
     <span id="storageStatus"></span>
   </footer>
+
+  <div id="lockScreen" class="lock-screen hidden" aria-live="polite"></div>
 
   <script src="data.js"></script>
   <script src="app.js"></script>

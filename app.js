@@ -8,13 +8,48 @@ let currentView = "dashboard";
 let deferredPrompt = null;
 
 const state = loadState();
+let isUnlocked = !(state.settings?.pinEnabled && state.settings?.pinHash);
+let pinEntry = "";
+let lockTimer = null;
 
+function defaultState() {
+  return {
+    issues: [],
+    checklist: {},
+    pocs: [],
+    buildings: [],
+    settings: {
+      officialSystem: "QSRMax/USMCMax",
+      backupReminderEnabled: true,
+      backupReminderHours: 2,
+      lastBackupAt: "",
+      lastBackupPromptAt: "",
+      pinEnabled: false,
+      pinHash: "",
+      pinSalt: "",
+      pinAutoLockMinutes: 15
+    }
+  };
+}
+function normalizeState(raw) {
+  const base = defaultState();
+  const input = raw && typeof raw === "object" ? raw : {};
+  const merged = Object.assign(base, input);
+  merged.issues = Array.isArray(input.issues) ? input.issues : [];
+  merged.pocs = Array.isArray(input.pocs) ? input.pocs : [];
+  merged.buildings = Array.isArray(input.buildings) ? input.buildings : [];
+  merged.checklist = input.checklist && typeof input.checklist === "object" ? input.checklist : {};
+  merged.settings = Object.assign(defaultState().settings, input.settings || {});
+  if (!merged.settings.backupReminderHours || Number(merged.settings.backupReminderHours) <= 0) merged.settings.backupReminderHours = 2;
+  if (!merged.settings.pinAutoLockMinutes || Number(merged.settings.pinAutoLockMinutes) <= 0) merged.settings.pinAutoLockMinutes = 15;
+  if (!merged.settings.pinHash || !merged.settings.pinSalt) merged.settings.pinEnabled = false;
+  return merged;
+}
 function loadState() {
-  const base = { issues: [], checklist: {}, pocs: [], buildings: [], settings: { officialSystem: "QSRMax/USMCMax" }};
   try {
-    return Object.assign(base, JSON.parse(localStorage.getItem(storageKey) || "{}"));
+    return normalizeState(JSON.parse(localStorage.getItem(storageKey) || "{}"));
   } catch {
-    return base;
+    return defaultState();
   }
 }
 function saveState() {
@@ -22,13 +57,186 @@ function saveState() {
   updateStorageStatus();
 }
 function updateStorageStatus() {
-  const count = state.issues.length;
+  const count = (state.issues || []).length;
   const pocCount = (state.pocs || []).length;
   const bldgCount = (state.buildings || []).length;
-  qs("#storageStatus").textContent = `${count} issue item${count === 1 ? "" : "s"} · ${pocCount} POC${pocCount === 1 ? "" : "s"} · ${bldgCount} building${bldgCount === 1 ? "" : "s"}`;
+  const last = state.settings?.lastBackupAt ? ` · last backup ${new Date(state.settings.lastBackupAt).toLocaleString()}` : " · no backup yet";
+  qs("#storageStatus").textContent = `${count} issue item${count === 1 ? "" : "s"} · ${pocCount} POC${pocCount === 1 ? "" : "s"} · ${bldgCount} building${bldgCount === 1 ? "" : "s"}${last}`;
 }
 function escapeHTML(v) {
   return String(v ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+}
+
+function randomSalt() {
+  if (window.crypto?.getRandomValues) {
+    const arr = new Uint32Array(4);
+    window.crypto.getRandomValues(arr);
+    return [...arr].map(n => n.toString(16).padStart(8, "0")).join("");
+  }
+  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+}
+function fallbackHash(str) {
+  let h1 = 0xdeadbeef ^ str.length;
+  let h2 = 0x41c6ce57 ^ str.length;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+async function hashPin(pin, salt) {
+  const material = `${salt}:${pin}`;
+  if (window.crypto?.subtle && window.TextEncoder) {
+    const bytes = new TextEncoder().encode(material);
+    const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+    return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2,"0")).join("");
+  }
+  return fallbackHash(material);
+}
+function isPinConfigured() {
+  return !!(state.settings?.pinEnabled && state.settings?.pinHash && state.settings?.pinSalt);
+}
+function updateLockButton() {
+  const btn = qs("#lockNowBtn");
+  if (!btn) return;
+  btn.classList.toggle("hidden", !isPinConfigured() || !isUnlocked);
+}
+function showLockScreen(message="") {
+  const screen = qs("#lockScreen");
+  if (!screen) return;
+  if (!isPinConfigured() || isUnlocked) {
+    screen.classList.add("hidden");
+    document.body.classList.remove("locked");
+    updateLockButton();
+    return;
+  }
+  const dots = [0,1,2,3].map(i => `<span class="pin-dot ${pinEntry.length > i ? "filled" : ""}"></span>`).join("");
+  screen.innerHTML = `
+    <div class="lock-card">
+      <div class="kicker">PIN Required</div>
+      <h1>Building Manager Battle Binder</h1>
+      <p>Enter your 4-digit PIN to unlock this personal binder on this browser.</p>
+      <div class="pin-dots" aria-hidden="true">${dots}</div>
+      <div class="pin-pad">
+        ${[1,2,3,4,5,6,7,8,9].map(n => `<button type="button" data-pin="${n}">${n}</button>`).join("")}
+        <button type="button" class="ghost" data-pin="clear">Clear</button>
+        <button type="button" data-pin="0">0</button>
+        <button type="button" class="ghost" data-pin="back">⌫</button>
+      </div>
+      <div class="lock-error">${escapeHTML(message || "")}</div>
+      <div class="lock-meta">Privacy lock only. Backups remain readable JSON unless you store them securely.</div>
+    </div>
+  `;
+  screen.classList.remove("hidden");
+  document.body.classList.add("locked");
+  updateLockButton();
+  qsa("[data-pin]", screen).forEach(btn => btn.addEventListener("click", () => handlePinPad(btn.dataset.pin)));
+}
+async function handlePinPad(value) {
+  if (value === "clear") pinEntry = "";
+  else if (value === "back") pinEntry = pinEntry.slice(0, -1);
+  else if (/^\d$/.test(value) && pinEntry.length < 4) pinEntry += value;
+  if (pinEntry.length === 4) {
+    const entered = await hashPin(pinEntry, state.settings.pinSalt);
+    if (entered === state.settings.pinHash) {
+      unlockApp();
+      return;
+    }
+    pinEntry = "";
+    showLockScreen("Incorrect PIN. Try again.");
+    return;
+  }
+  showLockScreen();
+}
+function lockApp() {
+  if (!isPinConfigured()) return;
+  isUnlocked = false;
+  pinEntry = "";
+  showLockScreen();
+}
+function unlockApp() {
+  isUnlocked = true;
+  pinEntry = "";
+  qs("#lockScreen")?.classList.add("hidden");
+  document.body.classList.remove("locked");
+  updateLockButton();
+  resetAutoLockTimer();
+}
+function getAutoLockMs() {
+  const mins = Math.max(1, Number(state.settings.pinAutoLockMinutes || 15));
+  return mins * 60 * 1000;
+}
+function resetAutoLockTimer() {
+  if (lockTimer) clearTimeout(lockTimer);
+  if (!isPinConfigured() || !isUnlocked) return;
+  lockTimer = setTimeout(() => lockApp(), getAutoLockMs());
+}
+async function setNewPin(pin) {
+  const salt = randomSalt();
+  const hash = await hashPin(pin, salt);
+  state.settings.pinEnabled = true;
+  state.settings.pinSalt = salt;
+  state.settings.pinHash = hash;
+  saveState();
+  isUnlocked = true;
+  updateLockButton();
+  resetAutoLockTimer();
+}
+async function verifyCurrentPin(pin) {
+  if (!isPinConfigured()) return true;
+  const hash = await hashPin(pin, state.settings.pinSalt);
+  return hash === state.settings.pinHash;
+}
+function pinModal(message, title="PIN Verification") {
+  if (!isPinConfigured()) return Promise.resolve(true);
+  return new Promise(resolve => {
+    const overlay = document.createElement("div");
+    overlay.className = "pin-modal";
+    overlay.innerHTML = `
+      <div class="pin-modal-card">
+        <div class="kicker">${escapeHTML(title)}</div>
+        <h2>Enter PIN</h2>
+        <p>${escapeHTML(message || "Enter your PIN to continue.")}</p>
+        <input id="pinModalInput" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" placeholder="4-digit PIN">
+        <div class="lock-error" id="pinModalError"></div>
+        <div class="toolbar">
+          <button type="button" id="pinModalConfirm">Continue</button>
+          <button type="button" class="ghost" id="pinModalCancel">Cancel</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const input = qs("#pinModalInput", overlay);
+    const error = qs("#pinModalError", overlay);
+    const cleanup = value => { overlay.remove(); resolve(value); };
+    const submit = async () => {
+      const pin = (input.value || "").trim();
+      if (!/^\d{4}$/.test(pin)) { error.textContent = "Enter a 4-digit PIN."; return; }
+      const ok = await verifyCurrentPin(pin);
+      if (!ok) { error.textContent = "Incorrect PIN."; input.value = ""; input.focus(); return; }
+      cleanup(true);
+    };
+    qs("#pinModalConfirm", overlay).addEventListener("click", submit);
+    qs("#pinModalCancel", overlay).addEventListener("click", () => cleanup(false));
+    input.addEventListener("keydown", e => { if (e.key === "Enter") submit(); if (e.key === "Escape") cleanup(false); });
+    setTimeout(() => input.focus(), 50);
+  });
+}
+async function requirePinForExport(label="export data") {
+  if (!isPinConfigured()) return true;
+  const ok = await pinModal(`Enter your PIN to ${label}.`, "Export Protection");
+  if (!ok) alert("Export cancelled. PIN verification is required.");
+  return ok;
+}
+function setupAutoLockActivityWatch() {
+  ["click", "keydown", "touchstart", "mousemove", "scroll"].forEach(evt => {
+    window.addEventListener(evt, () => {
+      if (isUnlocked) resetAutoLockTimer();
+    }, {passive:true});
+  });
 }
 function stripHTML(v) {
   return String(v || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
@@ -68,6 +276,15 @@ function renderDashboard() {
         <p>This app is your personal electronic binder. It supports your situational awareness and preparation. It does not replace official Marine Corps, ISN, government, or local SOP processes.</p>
         <div class="pillrow">
           ${["typhoon","trash","mold","HVAC","power","water","RACI","commander"].map(x => `<span class="pill" data-search="${x}">${x}</span>`).join("")}
+        </div>
+      </div>
+      <div class="card">
+        <div class="kicker">Full Data Backup</div>
+        <div class="big">One button backup</div>
+        <p class="muted">Downloads one JSON file with tracker items, checklists, POCs, buildings, and settings. Reminder is set for every ${escapeHTML(state.settings.backupReminderHours || 2)} hours while the app is open.</p>
+        <div class="toolbar">
+          <button class="good" onclick="exportFullBackup()">Back Up Everything</button>
+          <button class="ghost" onclick="setView('settings')">Restore / Settings</button>
         </div>
       </div>
       <div class="card">
@@ -462,7 +679,7 @@ function renderIssues() {
   });
   qs("#copyWeekly").addEventListener("click", () => copyText(weeklySnapshotText(), "Weekly snapshot"));
   qs("#emailWeekly").addEventListener("click", () => prepareMail(`Building Manager Weekly Snapshot - ${todayISO()}`, weeklySnapshotText()));
-  qs("#exportWeekly").addEventListener("click", () => downloadText(`bm-weekly-snapshot-${todayISO()}.txt`, weeklySnapshotText()));
+  qs("#exportWeekly").addEventListener("click", async () => { if (await requirePinForExport("export the weekly snapshot")) downloadText(`bm-weekly-snapshot-${todayISO()}.txt`, weeklySnapshotText()); });
   qs("#exportIssues").addEventListener("click", exportData);
   qs("#importIssues").addEventListener("click", importData);
   qs("#clearIssues").addEventListener("click", () => {
@@ -493,19 +710,56 @@ window.emailIssue = function(idx) {
   const i = state.issues[idx];
   prepareMail(`Building Manager Issue Update - ${issueTitle(i)}`, issueReportText(i));
 }
-window.exportIssueTxt = function(idx) {
+window.exportIssueTxt = async function(idx) {
+  if (!(await requirePinForExport("export this issue record"))) return;
   const i = state.issues[idx];
   downloadText(`bm-issue-${slug(i.building)}-${slug(i.category)}-${todayISO()}.txt`, issueReportText(i));
 }
-function exportData() {
-  const blob = new Blob([JSON.stringify(state, null, 2)], {type:"application/json"});
+function backupCounts() {
+  return {
+    issues: (state.issues || []).length,
+    openIssues: (state.issues || []).filter(i => i.status !== "Closed").length,
+    checklistMarks: Object.values(state.checklist || {}).filter(Boolean).length,
+    pocs: (state.pocs || []).length,
+    buildings: (state.buildings || []).length
+  };
+}
+function backupPayload() {
+  return {
+    app: "BM Battle Binder",
+    version: "1.5",
+    exportedAt: new Date().toISOString(),
+    storageKey,
+    counts: backupCounts(),
+    data: state
+  };
+}
+function downloadJSON(filename, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], {type:"application/json"});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `bm-binder-local-export-${new Date().toISOString().slice(0,10)}.json`;
+  a.download = filename;
   a.click();
   URL.revokeObjectURL(a.href);
 }
-function importData() {
+function backupFilename() {
+  const stamp = new Date().toISOString().replace(/[:]/g,"-").replace(/\..+/,"");
+  return `bm-battle-binder-full-backup-${stamp}.json`;
+}
+async function exportFullBackup() {
+  if (!(await requirePinForExport("download a full backup"))) return;
+  const now = new Date().toISOString();
+  state.settings.lastBackupAt = now;
+  state.settings.lastBackupPromptAt = now;
+  saveState();
+  downloadJSON(backupFilename(), backupPayload());
+  alert("Full backup downloaded. Save the JSON file somewhere safe before moving to another computer/browser.");
+}
+async function exportData() {
+  await exportFullBackup();
+}
+async function importData() {
+  if (isPinConfigured() && !(await pinModal("Enter your PIN before restoring backup data.", "Restore Protection"))) return;
   const input = document.createElement("input");
   input.type = "file";
   input.accept = "application/json";
@@ -515,12 +769,17 @@ function importData() {
     const text = await file.text();
     try {
       const imported = JSON.parse(text);
-      if(!confirm("Import will replace local app data on this device. Continue?")) return;
-      Object.assign(state, imported);
+      const importedData = imported.data || imported;
+      const normalized = normalizeState(importedData);
+      if(!confirm("Restore will replace local app data on this device/browser. Continue?")) return;
+      Object.keys(state).forEach(k => delete state[k]);
+      Object.assign(state, normalized);
+      state.settings.lastBackupPromptAt = new Date().toISOString();
       saveState();
       render();
+      alert("Backup restored on this device/browser.");
     } catch(e) {
-      alert("Import failed. File was not valid JSON.");
+      alert("Restore failed. File was not valid JSON or not a BM Battle Binder backup.");
     }
   };
   input.click();
@@ -555,11 +814,13 @@ function buildingDirectoryText() {
 function masterDirectoryText() {
   return `${pocDirectoryText()}\n\n----------------------------------------\n\n${buildingDirectoryText()}`;
 }
-function exportPOCCSV() {
+async function exportPOCCSV() {
+  if (!(await requirePinForExport("export the POC directory"))) return;
   const headers = ["chain","role","name","organization","location","email","phone","dutyPhone","notes"];
   downloadText(`bm-poc-directory-${todayISO()}.csv`, rowsToCSV(headers, state.pocs || []));
 }
-function exportBuildingCSV() {
+async function exportBuildingCSV() {
+  if (!(await requirePinForExport("export the building list"))) return;
   const headers = ["number","camp","unit","location","grid","floors","rooms","pocs","notes"];
   downloadText(`bm-building-list-${todayISO()}.csv`, rowsToCSV(headers, state.buildings || []));
 }
@@ -668,7 +929,7 @@ function renderDirectory() {
     renderDirectory();
   });
   qs("#copyDirectory").addEventListener("click", () => copyText(masterDirectoryText(), "POC/building directory"));
-  qs("#exportDirectoryTxt").addEventListener("click", () => downloadText(`bm-directory-${todayISO()}.txt`, masterDirectoryText()));
+  qs("#exportDirectoryTxt").addEventListener("click", async () => { if (await requirePinForExport("export the POC/building directory")) downloadText(`bm-directory-${todayISO()}.txt`, masterDirectoryText()); });
   qs("#exportPocCsv").addEventListener("click", exportPOCCSV);
   qs("#exportBuildingCsv").addEventListener("click", exportBuildingCSV);
   qs("#clearPocs").addEventListener("click", () => { if(confirm("Clear all POCs on this device?")) { state.pocs = []; saveState(); renderDirectory(); }});
@@ -761,17 +1022,56 @@ function renderReferences() {
   `;
 }
 
+function lastBackupText() {
+  return state.settings.lastBackupAt ? new Date(state.settings.lastBackupAt).toLocaleString() : "No backup downloaded yet";
+}
+function nextBackupText() {
+  if (!state.settings.backupReminderEnabled) return "Reminder disabled";
+  const last = Date.parse(state.settings.lastBackupPromptAt || state.settings.lastBackupAt || new Date().toISOString());
+  const due = new Date(last + getBackupIntervalMs());
+  return due.toLocaleString();
+}
 function renderSettings() {
   app.innerHTML = `
     <div class="card">
       <div class="kicker">Settings and Data</div>
       <div class="big">Everything is local.</div>
       <p>This app stores checklist marks, the no-PII issue log, POC directory, and building master list in this browser's localStorage. There is no server, no login, and no cloud sync in this version.</p>
+      <div class="notice"><b>Backup status:</b> Last backup: ${escapeHTML(lastBackupText())}. Next reminder: ${escapeHTML(nextBackupText())}.</div>
       <div class="toolbar">
-        <button class="ghost" onclick="exportData()">Export App Data</button>
-        <button class="ghost" onclick="importData()">Import App Data</button>
+        <button class="good" onclick="exportFullBackup()">One-Button Full Backup</button>
+        <button class="ghost" onclick="importData()">Restore Backup</button>
+        <button class="ghost" id="resetBackupTimer">Reset 2-Hour Timer</button>
         <button class="danger" id="wipeAll">Wipe Local Data</button>
       </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Backup reminder</h2>
+      <p class="muted">The app will prompt you to download a full backup every 2 hours while it is open. If the app/browser is closed, the reminder appears the next time you open the app after the interval has passed.</p>
+      <form id="backupSettingsForm" class="form-grid">
+        <label>Reminder<select name="backupReminderEnabled"><option value="true" ${state.settings.backupReminderEnabled ? "selected" : ""}>Enabled</option><option value="false" ${!state.settings.backupReminderEnabled ? "selected" : ""}>Disabled</option></select></label>
+        <label>Prompt every hours<input name="backupReminderHours" type="number" min="0.25" step="0.25" value="${escapeHTML(state.settings.backupReminderHours || 2)}"></label>
+        <div class="full toolbar"><button type="submit">Save Backup Settings</button></div>
+      </form>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>PIN lock</h2>
+      <p class="muted">This is a local privacy lock for this browser. It prevents casual access and requires PIN verification before exporting data. It is not full-data encryption.</p>
+      <div class="notice"><b>Status:</b> ${isPinConfigured() ? "PIN enabled" : "PIN not set"}. Auto-lock: ${escapeHTML(state.settings.pinAutoLockMinutes || 15)} minute(s).</div>
+      ${!isPinConfigured() ? `
+        <form id="setPinForm" class="form-grid">
+          <label>New 4-digit PIN<input name="pin" type="password" inputmode="numeric" maxlength="4" placeholder="1234"></label>
+          <label>Confirm PIN<input name="confirm" type="password" inputmode="numeric" maxlength="4" placeholder="1234"></label>
+          <label>Auto-lock minutes<input name="pinAutoLockMinutes" type="number" min="1" step="1" value="${escapeHTML(state.settings.pinAutoLockMinutes || 15)}"></label>
+          <div class="full toolbar"><button type="submit">Enable PIN</button></div>
+        </form>` : `
+        <form id="changePinForm" class="form-grid">
+          <label>Current PIN<input name="current" type="password" inputmode="numeric" maxlength="4"></label>
+          <label>New PIN<input name="pin" type="password" inputmode="numeric" maxlength="4"></label>
+          <label>Confirm New PIN<input name="confirm" type="password" inputmode="numeric" maxlength="4"></label>
+          <label>Auto-lock minutes<input name="pinAutoLockMinutes" type="number" min="1" step="1" value="${escapeHTML(state.settings.pinAutoLockMinutes || 15)}"></label>
+          <div class="full toolbar"><button type="submit">Change PIN / Auto-lock</button><button type="button" class="ghost" id="lockNowFromSettings">Lock Now</button><button type="button" class="danger" id="disablePinBtn">Disable PIN</button></div>
+        </form>`}
     </div>
     <div class="card" style="margin-top:16px">
       <h2>Install notes</h2>
@@ -782,12 +1082,95 @@ function renderSettings() {
       </ul>
     </div>
   `;
+  qs("#backupSettingsForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target).entries());
+    state.settings.backupReminderEnabled = f.backupReminderEnabled === "true";
+    state.settings.backupReminderHours = Math.max(0.25, Number(f.backupReminderHours || 2));
+    state.settings.lastBackupPromptAt = new Date().toISOString();
+    saveState();
+    renderSettings();
+  });
+  const setPinForm = qs("#setPinForm");
+  if (setPinForm) setPinForm.addEventListener("submit", async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target).entries());
+    if (!/^\d{4}$/.test(f.pin || "") || f.pin !== f.confirm) { alert("Enter matching 4-digit PINs."); return; }
+    state.settings.pinAutoLockMinutes = Math.max(1, Number(f.pinAutoLockMinutes || 15));
+    await setNewPin(f.pin);
+    alert("PIN enabled. Exports will now require PIN verification.");
+    renderSettings();
+  });
+  const changePinForm = qs("#changePinForm");
+  if (changePinForm) changePinForm.addEventListener("submit", async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target).entries());
+    if (!(await verifyCurrentPin(f.current || ""))) { alert("Current PIN is incorrect."); return; }
+    state.settings.pinAutoLockMinutes = Math.max(1, Number(f.pinAutoLockMinutes || 15));
+    if ((f.pin || "") || (f.confirm || "")) {
+      if (!/^\d{4}$/.test(f.pin || "") || f.pin !== f.confirm) { alert("Enter matching 4-digit new PINs."); return; }
+      await setNewPin(f.pin);
+      alert("PIN changed.");
+    } else {
+      saveState();
+      resetAutoLockTimer();
+      alert("Auto-lock setting saved.");
+    }
+    renderSettings();
+  });
+  const lockNowFromSettings = qs("#lockNowFromSettings");
+  if (lockNowFromSettings) lockNowFromSettings.addEventListener("click", lockApp);
+  const disablePinBtn = qs("#disablePinBtn");
+  if (disablePinBtn) disablePinBtn.addEventListener("click", async () => {
+    const ok = await pinModal("Enter your PIN to disable the PIN lock.", "Disable PIN");
+    if (!ok) return;
+    if (!confirm("Disable PIN protection on this browser?")) return;
+    state.settings.pinEnabled = false;
+    state.settings.pinHash = "";
+    state.settings.pinSalt = "";
+    saveState();
+    isUnlocked = true;
+    updateLockButton();
+    alert("PIN disabled.");
+    renderSettings();
+  });
+  qs("#resetBackupTimer").addEventListener("click", () => {
+    state.settings.lastBackupPromptAt = new Date().toISOString();
+    saveState();
+    renderSettings();
+    alert("Backup reminder timer reset.");
+  });
   qs("#wipeAll").addEventListener("click", () => {
     if(confirm("Wipe all local app data on this device?")) {
       localStorage.removeItem(storageKey);
       location.reload();
     }
   });
+}
+
+function getBackupIntervalMs() {
+  const hours = Math.max(0.25, Number(state.settings.backupReminderHours || 2));
+  return hours * 60 * 60 * 1000;
+}
+function checkBackupReminder(force=false) {
+  if (!state.settings.backupReminderEnabled) return;
+  const now = Date.now();
+  if (!state.settings.lastBackupPromptAt && !state.settings.lastBackupAt) {
+    state.settings.lastBackupPromptAt = new Date().toISOString();
+    saveState();
+    return;
+  }
+  const last = Date.parse(state.settings.lastBackupPromptAt || state.settings.lastBackupAt || new Date().toISOString());
+  if (!force && now - last < getBackupIntervalMs()) return;
+  state.settings.lastBackupPromptAt = new Date().toISOString();
+  saveState();
+  const hours = state.settings.backupReminderHours || 2;
+  const yes = confirm(`Backup reminder: It has been about ${hours} hour(s). Download a full backup now?`);
+  if (yes) exportFullBackup();
+}
+function startBackupReminder() {
+  setTimeout(() => checkBackupReminder(false), 2500);
+  setInterval(() => checkBackupReminder(false), 60 * 1000);
 }
 
 window.addEventListener("beforeinstallprompt", e => {
@@ -807,5 +1190,10 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker.register("./service-worker.js").catch(()=>{});
 }
 
+qs("#lockNowBtn")?.addEventListener("click", lockApp);
+setupAutoLockActivityWatch();
 updateStorageStatus();
 render();
+if (isPinConfigured() && !isUnlocked) showLockScreen();
+else resetAutoLockTimer();
+startBackupReminder();

@@ -203,3 +203,75 @@ button.small { padding:8px 10px; font-size:12px; white-space:nowrap; }
   .checklist-header { flex-direction:column; }
   button.small { width:100%; }
 }
+
+/* PIN lock screen */
+.lock-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at top left, rgba(37,99,235,.45), rgba(7,11,20,.98) 45%, rgba(3,7,18,1) 100%);
+  backdrop-filter: blur(14px);
+}
+.lock-card {
+  width: min(460px, 100%);
+  background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.05));
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 24px;
+  box-shadow: var(--shadow);
+}
+.lock-card h1 { margin: 0 0 6px; }
+.lock-card p { color: var(--muted); line-height: 1.5; }
+.pin-dots {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 16px 0;
+}
+.pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255,255,255,.08);
+}
+.pin-dot.filled { background: var(--accent); border-color: var(--accent); }
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.pin-pad button { font-size: 20px; padding: 16px; }
+.lock-error { color: var(--bad); min-height: 22px; margin-top: 12px; text-align: center; }
+.lock-meta { font-size: 12px; color: var(--muted); margin-top: 14px; text-align: center; }
+body.locked .layout, body.locked .footer { filter: blur(4px); pointer-events: none; user-select: none; }
+@media (max-width: 560px) {
+  .lock-card { padding: 18px; }
+  .pin-pad button { padding: 14px; }
+}
+
+/* v1.5 PIN verification modal for protected exports/restores */
+.pin-modal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(3, 7, 18, .72);
+  backdrop-filter: blur(8px);
+  z-index: 1000;
+  padding: 18px;
+}
+.pin-modal-card {
+  width: min(440px, 100%);
+  background: linear-gradient(180deg, #172033, #0f172a);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 22px;
+  box-shadow: var(--shadow);
+}
+.pin-modal-card h2 { margin: 6px 0 8px; }
+.pin-modal-card p { color: var(--muted); line-height: 1.5; }
+.pin-modal-card input { text-align: center; font-size: 22px; letter-spacing: .25em; }
