@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BM Battle Binder v1.6</title>
+  <title>BM Battle Binder v1.7</title>
   <style>
 
 :root {
@@ -59,6 +59,8 @@ body {
 .title { font-weight: 800; font-size: 17px; }
 .top-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; align-items:center; }
 button.compact-btn { padding: 8px 10px; border-radius: 12px; white-space: nowrap; }
+.expand-hint { color: var(--accent); border:1px solid var(--line); border-radius:999px; padding:4px 8px; white-space:nowrap; font-size:12px; }
+.font-demo { border:1px dashed var(--line); border-radius:12px; padding:10px; background:rgba(255,255,255,.04); }
 .subtitle { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .layout {
   display: grid;
@@ -222,7 +224,7 @@ button.small { padding:8px 10px; font-size:12px; white-space:nowrap; }
 }
 
 
-/* v1.6 density, font controls, collapsible quick cards, and print binder */
+/* v1.7 density, font controls, obvious collapsible quick cards, and print binder */
 body.density-compact {
   --card-pad: 12px;
   --control-pad-y: 8px;
@@ -338,12 +340,12 @@ body.locked .layout, body.locked .footer { filter: blur(4px); pointer-events: no
       <div class="mark">BM</div>
       <div>
         <div class="title">Building Manager Battle Binder</div>
-        <div class="subtitle">Personal electronic binder v1.6 · font controls · analytics brief · collapsible quick cards · full binder export</div>
+        <div class="subtitle">Personal electronic binder v1.7 · visible font controls · obvious collapsible quick cards · analytics brief</div>
       </div>
     </div>
     <div class="top-actions" aria-label="App controls">
-      <button id="decreaseFontBtn" class="ghost compact-btn" title="Decrease font size">A−</button>
-      <button id="increaseFontBtn" class="ghost compact-btn" title="Increase font size">A+</button>
+      <button id="decreaseFontBtn" class="ghost compact-btn" title="Decrease font size">Font −</button>
+      <button id="increaseFontBtn" class="ghost compact-btn" title="Increase font size">Font +</button>
       <button id="fullBinderBtn" class="ghost compact-btn" title="Print or export the full e-binder">Full Binder</button>
       <button id="lockNowBtn" class="ghost hidden compact-btn">Lock</button>
       <button id="installBtn" class="ghost hidden compact-btn">Install</button>
@@ -703,12 +705,23 @@ function renderDashboard() {
         <p class="muted">Track only non-PII personal follow-up data: building, general location, official request number, issue category, status, and next action.</p>
         <button onclick="setView('issues')">Open Tracker</button>
       </div>
+      <div class="card">
+        <div class="kicker">Display Controls</div>
+        <div class="big">Font ${escapeHTML(state.settings.fontSize || 15)}px</div>
+        <p class="muted">Use these controls if you do not see the top-bar buttons. Compact mode reduces padding so more fits on your Mac screen.</p>
+        <div class="toolbar">
+          <button class="ghost" id="dashboardFontMinus">Font −</button>
+          <button class="ghost" id="dashboardFontPlus">Font +</button>
+          <button class="ghost" id="dashboardDensityToggle">${state.settings.density === "compact" ? "Comfortable spacing" : "Compact spacing"}</button>
+        </div>
+        <div class="font-demo" style="margin-top:10px">Sample text: quick cards, work orders, and commander brief data will follow this size.</div>
+      </div>
     </div>
     <div class="grid three" style="margin-top:16px">
       <div class="card">
         <h2>Quick Cards</h2>
-        <p>Use when something is urgent, safety-related, or command-sensitive.</p>
-        <button onclick="setView('quick')">Open Quick Cards</button>
+        <p>Use when something is urgent, safety-related, or command-sensitive. They open as title-only cards; click any card title or use Expand all.</p>
+        <button onclick="setView('quick')">Open Collapsible Quick Cards</button>
       </div>
       <div class="card">
         <h2>Commander Brief</h2>
@@ -728,6 +741,9 @@ function renderDashboard() {
     </div>
   `;
   qsa(".pill").forEach(p => p.addEventListener("click", () => { searchInput.value = p.dataset.search; render(); }));
+  qs("#dashboardFontMinus")?.addEventListener("click", () => changeFontSize(-1));
+  qs("#dashboardFontPlus")?.addEventListener("click", () => changeFontSize(1));
+  qs("#dashboardDensityToggle")?.addEventListener("click", () => { state.settings.density = state.settings.density === "compact" ? "comfortable" : "compact"; saveState(); render(); });
 }
 
 function renderSearch(query) {
@@ -777,13 +793,13 @@ function renderQuick() {
     <div class="card">
       <div class="kicker">Quick Reaction Cards</div>
       <div class="big">Title-only until you need the playbook.</div>
-      <p class="muted">Cards are collapsed to save space. Expand the issue you need, then execute life/safety, notification, documentation, and official-system steps.</p>
-      <div class="toolbar"><button class="ghost" id="expandQuick">Expand all</button><button class="ghost" id="collapseQuick">Collapse all</button></div>
+      <p class="muted">Cards are collapsed to save space. Click a card title or the “Click to expand” pill. Use the buttons below to expand or collapse all cards.</p>
+      <div class="toolbar"><button id="expandQuick">Expand all quick cards</button><button class="ghost" id="collapseQuick">Collapse all quick cards</button></div>
     </div>
     <div class="grid two" style="margin-top:16px">
       ${QUICK_CARDS.map(c => `
         <details class="quick-card" data-quick-id="${escapeHTML(c.id)}">
-          <summary><span><b>${escapeHTML(c.title)}</b><br><span class="muted">${escapeHTML(c.level)}</span></span></summary>
+          <summary><span><b>${escapeHTML(c.title)}</b><br><span class="muted">${escapeHTML(c.level)}</span></span><span class="expand-hint">Click to expand</span></summary>
           <div class="quick-card-body">${quickCardHTML(c)}</div>
         </details>`).join("")}
     </div>
@@ -1679,11 +1695,11 @@ function renderSettings() {
     </div>
     <div class="card" style="margin-top:16px">
       <h2>Display and space</h2>
-      <p class="muted">Use smaller text and compact density on desktop when you want more information on screen. The A− / A+ buttons in the top bar change this quickly.</p>
+      <p class="muted">Use smaller text and compact density on desktop when you want more information on screen. You can use the top-bar Font − / Font + buttons or the Dashboard display controls.</p>
       <form id="displaySettingsForm" class="form-grid">
         <label>Font size<input name="fontSize" type="number" min="12" max="22" step="1" value="${escapeHTML(state.settings.fontSize || 15)}"></label>
         <label>Screen density<select name="density"><option value="comfortable" ${state.settings.density !== "compact" ? "selected" : ""}>Comfortable</option><option value="compact" ${state.settings.density === "compact" ? "selected" : ""}>Compact</option></select></label>
-        <div class="full toolbar"><button type="submit">Save Display Settings</button><button type="button" class="ghost" id="fontMinusSettings">A−</button><button type="button" class="ghost" id="fontPlusSettings">A+</button></div>
+        <div class="full toolbar"><button type="submit">Save Display Settings</button><button type="button" class="ghost" id="fontMinusSettings">Font −</button><button type="button" class="ghost" id="fontPlusSettings">Font +</button></div>
       </form>
     </div>
     <div class="card" style="margin-top:16px">

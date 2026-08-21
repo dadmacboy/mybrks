@@ -1,8 +1,8 @@
-# BM Battle Binder App v1.6
+# BM Battle Binder App v1.7
 
 Personal electronic binder for USMC Building Manager operations.
 
-## New in v1.6
+## New in v1.7
 
 - Font-size controls in the top bar: A− / A+.
 - Display settings for font size and compact/comfortable density.
@@ -37,3 +37,10 @@ Use One-Button Full Backup to download a JSON backup file. Restore that file on 
 ## Official system principle
 
 QSRMax/USMCMax remains the primary official maintenance reporting process. This app is for personal tracking, SME preparation, checklists, commander/ISN brief preparation, and continuity.
+
+
+## v1.7 update
+
+- Made font controls obvious in the top bar and Dashboard.
+- Added Dashboard display controls for Font −, Font +, and compact/comfortable spacing.
+- Made Quick Cards more obviously collapsible with Expand all quick cards / Collapse all quick cards buttons and a visible Click to expand pill on each card.
