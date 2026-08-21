@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BM Battle Binder</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="styles.css">
+  <meta name="theme-color" content="#111827">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark">BM</div>
+      <div>
+        <div class="title">Building Manager Battle Binder</div>
+        <div class="subtitle">Personal electronic binder v1.3 · POCs · Buildings · QSRMax/USMCMax first</div>
+      </div>
+    </div>
+    <button id="installBtn" class="ghost hidden">Install</button>
+  </header>
+
+  <main class="layout">
+    <nav class="sidebar" aria-label="Main navigation">
+      <button class="nav active" data-view="dashboard">Dashboard</button>
+      <button class="nav" data-view="quick">Quick Cards</button>
+      <button class="nav" data-view="binder">Binder Tabs</button>
+      <button class="nav" data-view="checklists">Checklists</button>
+      <button class="nav" data-view="issues">No-PII Tracker</button>
+      <button class="nav" data-view="directory">POCs & Buildings</button>
+      <button class="nav" data-view="brief">Commander Brief</button>
+      <button class="nav" data-view="refs">References</button>
+      <button class="nav" data-view="settings">Settings</button>
+    </nav>
+
+    <section class="content">
+      <div class="searchbar">
+        <input id="searchInput" type="search" placeholder="Search: typhoon, trash, mold, HVAC, power, RACI, commander brief..." autocomplete="off">
+        <button id="clearSearch" class="ghost">Clear</button>
+      </div>
+      <div id="app"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Personal tool only. Use official systems and local SOPs for official reporting.</span>
+    <span id="storageStatus"></span>
+  </footer>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
