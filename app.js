@@ -12,6 +12,21 @@ let isUnlocked = !(state.settings?.pinEnabled && state.settings?.pinHash);
 let pinEntry = "";
 let lockTimer = null;
 
+function clampFontSize(value) {
+  const n = Number(value || 15);
+  return Math.min(22, Math.max(12, Number.isFinite(n) ? n : 15));
+}
+function applyDisplaySettings() {
+  const fontSize = clampFontSize(state?.settings?.fontSize || 15);
+  document.documentElement.style.setProperty("--base-font-size", `${fontSize}px`);
+  document.body?.classList.toggle("density-compact", (state?.settings?.density || "comfortable") === "compact");
+}
+function changeFontSize(delta) {
+  state.settings.fontSize = clampFontSize((state.settings.fontSize || 15) + delta);
+  saveState();
+  render();
+}
+
 function defaultState() {
   return {
     issues: [],
@@ -27,7 +42,9 @@ function defaultState() {
       pinEnabled: false,
       pinHash: "",
       pinSalt: "",
-      pinAutoLockMinutes: 15
+      pinAutoLockMinutes: 15,
+      fontSize: 15,
+      density: "comfortable"
     }
   };
 }
@@ -42,6 +59,8 @@ function normalizeState(raw) {
   merged.settings = Object.assign(defaultState().settings, input.settings || {});
   if (!merged.settings.backupReminderHours || Number(merged.settings.backupReminderHours) <= 0) merged.settings.backupReminderHours = 2;
   if (!merged.settings.pinAutoLockMinutes || Number(merged.settings.pinAutoLockMinutes) <= 0) merged.settings.pinAutoLockMinutes = 15;
+  merged.settings.fontSize = clampFontSize(merged.settings.fontSize || 15);
+  if (!merged.settings.density || !["comfortable","compact"].includes(merged.settings.density)) merged.settings.density = "comfortable";
   if (!merged.settings.pinHash || !merged.settings.pinSalt) merged.settings.pinEnabled = false;
   return merged;
 }
@@ -53,7 +72,9 @@ function loadState() {
   }
 }
 function saveState() {
+  state.settings.fontSize = clampFontSize(state.settings.fontSize || 15);
   localStorage.setItem(storageKey, JSON.stringify(state));
+  applyDisplaySettings();
   updateStorageStatus();
 }
 function updateStorageStatus() {
@@ -266,8 +287,8 @@ function render() {
 }
 
 function renderDashboard() {
-  const open = state.issues.filter(i => i.status !== "Closed").length;
-  const urgent = state.issues.filter(i => ["Emergency","Urgent"].includes(i.priority) && i.status !== "Closed").length;
+  const open = state.issues.filter(i => !isIssueClosed(i)).length;
+  const urgent = state.issues.filter(i => ["Emergency","Urgent"].includes(i.priority) && !isIssueClosed(i)).length;
   app.innerHTML = `
     <div class="grid two">
       <div class="card">
@@ -366,13 +387,20 @@ function renderQuick() {
   app.innerHTML = `
     <div class="card">
       <div class="kicker">Quick Reaction Cards</div>
-      <div class="big">Use these when the building talks back.</div>
-      <p class="muted">Life/safety first. Official systems first. Document facts. Escalate through the right chain.</p>
+      <div class="big">Title-only until you need the playbook.</div>
+      <p class="muted">Cards are collapsed to save space. Expand the issue you need, then execute life/safety, notification, documentation, and official-system steps.</p>
+      <div class="toolbar"><button class="ghost" id="expandQuick">Expand all</button><button class="ghost" id="collapseQuick">Collapse all</button></div>
     </div>
     <div class="grid two" style="margin-top:16px">
-      ${QUICK_CARDS.map(c => `<div class="card">${quickCardHTML(c).replace("<p>", `<h2>${escapeHTML(c.title)}</h2><p>`)}</div>`).join("")}
+      ${QUICK_CARDS.map(c => `
+        <details class="quick-card" data-quick-id="${escapeHTML(c.id)}">
+          <summary><span><b>${escapeHTML(c.title)}</b><br><span class="muted">${escapeHTML(c.level)}</span></span></summary>
+          <div class="quick-card-body">${quickCardHTML(c)}</div>
+        </details>`).join("")}
     </div>
   `;
+  qs("#expandQuick").addEventListener("click", () => qsa("details.quick-card").forEach(d => d.open = true));
+  qs("#collapseQuick").addEventListener("click", () => qsa("details.quick-card").forEach(d => d.open = false));
 }
 
 function renderBinderList() {
@@ -381,7 +409,8 @@ function renderBinderList() {
       <div class="card">
         <div class="kicker">Binder Tabs</div>
         <div class="big">${BINDER_SECTIONS.length} sections</div>
-        <p class="muted">Open a section, search across all tabs, or print selected pages from your browser.</p>
+        <p class="muted">Open a section, search across all tabs, or generate a full printable/exportable e-binder copy.</p>
+        <div class="toolbar"><button onclick="renderFullBinderPrint()">Print / Save Full E-Binder</button><button class="ghost" onclick="exportFullBinderTxt()">Export Full E-Binder TXT</button></div>
       </div>
       <div class="card">
         <h2>Best first reads</h2>
@@ -506,6 +535,8 @@ General location: ${cleanLine(i.location)}
 Issue source: ${cleanLine(i.source)}
 Owner / next agency: ${cleanLine(i.owner)}
 Status: ${cleanLine(i.status)}
+Age / resolution: ${issueAgeText(i)}
+Resolved/closed date: ${cleanLine(itemClosedDate(i))}
 Access needed: ${cleanLine(i.accessNeeded)}
 Recurring issue: ${cleanLine(i.recurring)}
 Closure verified: ${cleanLine(i.verified)}
@@ -522,7 +553,9 @@ Privacy note: This update is intentionally limited to non-PII facility/work-orde
 
 function weeklySnapshotText() {
   const issues = state.issues || [];
-  const open = issues.filter(i => i.status !== "Closed");
+  const open = issues.filter(i => !isIssueClosed(i));
+  const closed = issues.filter(i => isIssueClosed(i));
+  const stats = workOrderStats();
   const urgent = open.filter(i => ["Emergency","Urgent"].includes(i.priority));
   const byCategory = countBy(open, "category");
   const byBuilding = countBy(open, "building");
@@ -536,7 +569,8 @@ BLUF:
 - Open local follow-up items: ${open.length}
 - Emergency/Urgent open items: ${urgent.length}
 - Items aging 14+ days: ${aging.length}
-- Closed local items retained in app: ${issues.length - open.length}
+- Closed/completed local items retained in app: ${closed.length}
+- Average resolution time for completed items with dates: ${stats.avgResolutionText}
 
 Open items by category:
 ${formatCounts(byCategory)}
@@ -567,11 +601,72 @@ function formatCounts(obj) {
   const entries = Object.entries(obj).sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]));
   return entries.length ? entries.map(([k,v]) => `- ${k}: ${v}`).join("\n") : "- None";
 }
+function dateOnlyValue(v) {
+  if (!v) return "";
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0,10);
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0,10);
+}
+function dateAtNoon(v) {
+  const d = dateOnlyValue(v);
+  return d ? new Date(`${d}T12:00:00`) : null;
+}
+function isIssueClosed(i) {
+  return (i?.status || "").toLowerCase() === "closed" || !!(i?.closedDate || i?.closedAt);
+}
+function itemStartDate(i) {
+  return dateOnlyValue(i?.reportedDate || i?.created);
+}
+function itemClosedDate(i) {
+  return dateOnlyValue(i?.closedDate || i?.closedAt);
+}
+function daysBetween(start, end) {
+  const s = dateAtNoon(start);
+  const e = dateAtNoon(end);
+  if (!s || !e) return null;
+  return Math.max(0, Math.floor((e - s) / 86400000));
+}
 function daysOld(v) {
   if(!v) return 0;
-  const d = new Date(v);
-  if(Number.isNaN(d.getTime())) return 0;
-  return Math.floor((Date.now() - d.getTime()) / 86400000);
+  const d = dateAtNoon(v);
+  if(!d) return 0;
+  const today = dateAtNoon(todayISO());
+  return Math.max(0, Math.floor((today - d) / 86400000));
+}
+function resolutionDays(i) {
+  if (!isIssueClosed(i)) return null;
+  return daysBetween(itemStartDate(i), itemClosedDate(i));
+}
+function workOrderStats() {
+  const issues = state.issues || [];
+  const open = issues.filter(i => !isIssueClosed(i));
+  const closed = issues.filter(i => isIssueClosed(i));
+  const urgent = open.filter(i => ["Emergency", "Urgent"].includes(i.priority));
+  const aging14 = open.filter(i => daysOld(itemStartDate(i)) >= 14);
+  const aging30 = open.filter(i => daysOld(itemStartDate(i)) >= 30);
+  const resolved = closed.map(resolutionDays).filter(v => Number.isFinite(v));
+  const avg = resolved.length ? resolved.reduce((a,b) => a + b, 0) / resolved.length : null;
+  return {
+    total: issues.length,
+    open,
+    closed,
+    urgent,
+    aging14,
+    aging30,
+    resolvedDays: resolved,
+    avgResolution: avg,
+    avgResolutionText: avg === null ? "No completed items with date data" : `${avg.toFixed(1)} day${Math.round(avg) === 1 ? "" : "s"}`,
+    byCategory: countBy(open, "category"),
+    byBuilding: countBy(open, "building")
+  };
+}
+function issueAgeText(i) {
+  if (isIssueClosed(i)) {
+    const d = resolutionDays(i);
+    return d === null ? "Closed" : `Closed in ${d} day${d === 1 ? "" : "s"}`;
+  }
+  const age = daysOld(itemStartDate(i));
+  return `${age} day${age === 1 ? "" : "s"} open`;
 }
 
 async function copyText(text, label="Text") {
@@ -622,6 +717,7 @@ function renderIssues() {
       <td>${escapeHTML(i.location)}</td>
       <td>${escapeHTML(i.wo)}</td>
       <td>${escapeHTML(i.status)}</td>
+      <td>${escapeHTML(issueAgeText(i))}</td>
       <td>${escapeHTML(i.next)}</td>
       <td>${escapeHTML(i.due)}</td>
       <td>
@@ -657,6 +753,7 @@ function renderIssues() {
         <label>Access needed<select name="accessNeeded"><option>Unknown</option><option>No</option><option>Yes - coordinate through approved process</option></select></label>
         <label>Recurring issue<select name="recurring"><option>No</option><option>Yes</option><option>Unknown</option></select></label>
         <label>Closure verified<select name="verified"><option>No</option><option>Yes</option><option>Not applicable</option></select></label>
+        <label>Resolved/closed date<input name="closedDate" type="date"></label>
         <label>Follow-up date<input name="due" type="date"></label>
         <label class="full">Next action<input name="next" type="text" placeholder="The next concrete follow-up"></label>
         <label class="full">Notes, no PII<textarea name="notes" placeholder="Facts only. No names, phone numbers, medical info, disciplinary allegations, or personal details."></textarea></label>
@@ -665,7 +762,7 @@ function renderIssues() {
     </div>
     <div class="card" style="margin-top:16px">
       <h2>Issue Log</h2>
-      <div class="table-wrap"><table><thead><tr><th>Priority</th><th>Category</th><th>Building</th><th>Location</th><th>WO #</th><th>Status</th><th>Next Action</th><th>Follow-up</th><th>Actions</th></tr></thead><tbody>${rows || `<tr><td colspan="9">No local items yet.</td></tr>`}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Priority</th><th>Category</th><th>Building</th><th>Location</th><th>WO #</th><th>Status</th><th>Age/Resolved</th><th>Next Action</th><th>Follow-up</th><th>Actions</th></tr></thead><tbody>${rows || `<tr><td colspan="10">No local items yet.</td></tr>`}</tbody></table></div>
     </div>
   `;
   qs("#issueForm").addEventListener("submit", e => {
@@ -673,6 +770,10 @@ function renderIssues() {
     const fd = new FormData(e.target);
     const item = Object.fromEntries(fd.entries());
     item.created = new Date().toISOString();
+    if ((item.status || "").toLowerCase() === "closed") {
+      item.closedDate = item.closedDate || todayISO();
+      item.closedAt = new Date(`${item.closedDate}T12:00:00`).toISOString();
+    }
     state.issues.unshift(item);
     saveState();
     renderIssues();
@@ -692,6 +793,8 @@ function renderIssues() {
 }
 window.closeIssue = function(idx) {
   state.issues[idx].status = "Closed";
+  state.issues[idx].closedDate = state.issues[idx].closedDate || todayISO();
+  state.issues[idx].closedAt = state.issues[idx].closedAt || new Date(`${state.issues[idx].closedDate}T12:00:00`).toISOString();
   state.issues[idx].verified = state.issues[idx].verified || "No";
   saveState();
   renderIssues();
@@ -727,7 +830,7 @@ function backupCounts() {
 function backupPayload() {
   return {
     app: "BM Battle Binder",
-    version: "1.5",
+    version: "1.6",
     exportedAt: new Date().toISOString(),
     storageKey,
     counts: backupCounts(),
@@ -940,71 +1043,209 @@ window.deletePOC = function(idx) { if(confirm("Delete this POC?")) { state.pocs.
 window.copyBuilding = function(idx) { copyText(buildingLine(state.buildings[idx], idx), "Building record"); }
 window.deleteBuilding = function(idx) { if(confirm("Delete this building?")) { state.buildings.splice(idx,1); saveState(); renderDirectory(); }}
 
+function statusFromStats(stats) {
+  if (stats.urgent.some(i => i.priority === "Emergency") || stats.aging30.length) return "Red";
+  if (stats.urgent.length || stats.aging14.length) return "Amber";
+  return "Green";
+}
+function defaultBuildingsCovered() {
+  const nums = (state.buildings || []).map(b => b.number).filter(Boolean);
+  return nums.length ? nums.map(n => `Bldg ${n}`).join(", ") : "Not specified";
+}
+function issueBriefLine(i, idx) {
+  return `${idx+1}. ${issueTitle(i)} | ${cleanLine(i.priority)} | ${cleanLine(i.status)} | Age: ${issueAgeText(i)} | WO: ${cleanLine(i.wo)} | Next: ${cleanLine(i.next, "None entered")}`;
+}
+function commanderBriefText(f={}) {
+  const stats = workOrderStats();
+  const status = f.status || statusFromStats(stats);
+  const selectedTop = [...stats.urgent, ...stats.aging14, ...stats.open].filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 5);
+  const agedLines = stats.aging14.length ? stats.aging14.map(issueBriefLine).join("\n") : "None identified in the local tracker.";
+  const topLines = selectedTop.length ? selectedTop.map(issueBriefLine).join("\n") : "No open local tracker items.";
+  const completedLines = stats.closed.slice(0, 10).map((i, idx) => `${idx+1}. ${issueTitle(i)} | ${issueAgeText(i)} | Closed: ${cleanLine(itemClosedDate(i))} | WO: ${cleanLine(i.wo)}`).join("\n") || "No completed local tracker items.";
+  return `Building Manager Commander / ISN Update
+Date: ${f.date || todayISO()}
+Audience: ${f.audience || "ISN chain / Command leadership"}
+Buildings covered: ${f.buildings || defaultBuildingsCovered()}
+Overall status: ${status}
+Official system: ${state.settings?.officialSystem || "QSRMax/USMCMax"}
+
+BLUF:
+${f.bluf || `Current local tracker picture: ${stats.open.length} open item(s), ${stats.closed.length} completed item(s), ${stats.aging14.length} aged 14+ day item(s), average completed resolution ${stats.avgResolutionText}.`}
+
+Work order / discrepancy picture from local tracker:
+- Current/open work orders: ${stats.open.length}
+- Completed/closed work orders: ${stats.closed.length}
+- Emergency/Urgent open items: ${stats.urgent.length}
+- Aged 14+ days: ${stats.aging14.length}
+- Aged 30+ days: ${stats.aging30.length}
+- Average days to resolve completed items: ${stats.avgResolutionText}
+
+Open items by category:
+${formatCounts(stats.byCategory)}
+
+Open items by building:
+${formatCounts(stats.byBuilding)}
+
+Top current issues:
+${topLines}
+
+Aged 14+ days:
+${agedLines}
+
+Recently completed / retained completed items:
+${completedLines}
+
+Command support needed:
+${f.command || "None identified at this time. Use command support for resident access, cleanliness/disposal reminders, reporting discipline, or recurring resident-caused damage when supported by facts."}
+
+ISN / Government support needed:
+${f.isn || "None identified at this time. Use ISN/government support for owner clarification, vendor follow-up, escalation of aging items, or local SOP/PWS clarification."}
+
+Next 7 / 30 days:
+${f.next || "Next 7 days: continue official work-order follow-up, verify completed repairs, and monitor aged items.\nNext 30 days: identify recurring trends by building/category and refine preventive inspection rhythm."}
+
+5-minute brief line:
+Overall, the assigned buildings are assessed as ${status}. The local tracker shows ${stats.open.length} open item(s), ${stats.closed.length} completed item(s), ${stats.aging14.length} aged item(s) over 14 days, and an average completed resolution time of ${stats.avgResolutionText}. I am tracking official requests to closure and will elevate safety, habitability, security, and recurring issues requiring leadership visibility.
+
+Privacy note: This brief is generated from the personal no-PII tracker and does not replace official QSRMax/USMCMax, ISN, government, or local SOP reporting.`;
+}
 function renderBrief() {
+  const stats = workOrderStats();
+  const defaultStatus = statusFromStats(stats);
+  const agedRows = stats.aging14.map((i, idx) => `
+    <tr><td>${idx+1}</td><td>${escapeHTML(issueTitle(i))}</td><td>${escapeHTML(issueAgeText(i))}</td><td>${escapeHTML(i.status || "Open")}</td><td>${escapeHTML(i.wo || "")}</td><td>${escapeHTML(i.next || "")}</td></tr>
+  `).join("");
   app.innerHTML = `
     <div class="card">
       <div class="kicker">Commander / ISN Brief Builder</div>
-      <div class="big">Brief trends, risks, and help needed.</div>
-      <p class="muted">Keep commanders out of tiny ticket-level details unless safety, habitability, readiness, morale, or command support is involved.</p>
+      <div class="big">Auto-pulls from your tracker.</div>
+      <p class="muted">The brief now uses current/open and completed/closed tracker items to calculate average resolution time and flag aged items over 14 days.</p>
+      <div class="metric-grid">
+        <div class="metric"><div class="label">Current open</div><div class="num">${stats.open.length}</div></div>
+        <div class="metric"><div class="label">Completed</div><div class="num">${stats.closed.length}</div></div>
+        <div class="metric"><div class="label">Avg resolve</div><div class="num">${escapeHTML(stats.avgResolutionText)}</div></div>
+        <div class="metric"><div class="label">Aged 14+</div><div class="num">${stats.aging14.length}</div></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Aged over 14 days</h2>
+      <div class="brief-aged-list"><table><thead><tr><th>#</th><th>Issue</th><th>Age</th><th>Status</th><th>WO #</th><th>Next action</th></tr></thead><tbody>${agedRows || `<tr><td colspan="6">No aged 14+ day items in the local tracker.</td></tr>`}</tbody></table></div>
     </div>
     <div class="card" style="margin-top:16px">
       <form id="briefForm" class="form-grid">
-        <label>Date<input name="date" type="date" value="${new Date().toISOString().slice(0,10)}"></label>
-        <label>Status<select name="status"><option>Green</option><option>Amber</option><option>Red</option></select></label>
-        <label>Buildings covered<input name="buildings" type="text" placeholder="Bldg 1001, 1002, 1003"></label>
+        <label>Date<input name="date" type="date" value="${todayISO()}"></label>
+        <label>Status<select name="status"><option ${defaultStatus === "Green" ? "selected" : ""}>Green</option><option ${defaultStatus === "Amber" ? "selected" : ""}>Amber</option><option ${defaultStatus === "Red" ? "selected" : ""}>Red</option></select></label>
+        <label>Buildings covered<input name="buildings" type="text" value="${escapeHTML(defaultBuildingsCovered())}" placeholder="Bldg 1001, 1002, 1003"></label>
         <label>Unit / audience<input name="audience" type="text" placeholder="ISN chain, Bn Cdr, SgtMaj, etc."></label>
-        <label>Open WOs<input name="open" type="number" min="0" value="0"></label>
-        <label>Aging over 14 days<input name="aging" type="number" min="0" value="0"></label>
-        <label class="full">BLUF<textarea name="bluf" placeholder="Overall status and primary concern."></textarea></label>
-        <label class="full">Top issues<textarea name="issues" placeholder="1. ...&#10;2. ...&#10;3. ..."></textarea></label>
+        <label class="full">BLUF override, optional<textarea name="bluf" placeholder="Leave blank to use auto-generated tracker BLUF."></textarea></label>
         <label class="full">Command support needed<textarea name="command" placeholder="Access coordination, resident reminders, cleanliness, reporting discipline, etc."></textarea></label>
         <label class="full">ISN/government support needed<textarea name="isn" placeholder="Escalation, owner clarification, vendor follow-up, local SOP, etc."></textarea></label>
-        <label class="full">Next 7/30 days<textarea name="next" placeholder="Next 7 days: ...&#10;Next 30 days: ..."></textarea></label>
-        <div class="full toolbar"><button type="submit">Generate Brief</button><button type="button" class="ghost" id="copyBrief">Copy</button></div>
+        <label class="full">Next 7/30 days<textarea name="next" placeholder="Leave blank to use standard next actions."></textarea></label>
+        <div class="full toolbar"><button type="submit">Generate Brief</button><button type="button" class="ghost" id="copyBrief">Copy</button><button type="button" class="ghost" id="emailBrief">Prepare Email</button><button type="button" class="ghost" id="exportBriefTxt">Export TXT</button><button type="button" class="ghost" id="printBrief">Print / Save PDF</button></div>
       </form>
       <textarea id="briefOutput" class="copybox" readonly placeholder="Generated brief will appear here."></textarea>
     </div>
   `;
-  qs("#briefForm").addEventListener("submit", e => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target).entries());
-    const out = `Building Manager Update
-Date: ${f.date}
-Audience: ${f.audience || "Not specified"}
-Buildings covered: ${f.buildings || "Not specified"}
-Overall status: ${f.status}
-
-BLUF:
-${f.bluf || "[Insert bottom line]"}
-
-Work order picture:
-- Total open: ${f.open || "0"}
-- Aging over 14 days: ${f.aging || "0"}
-
-Top issues:
-${f.issues || "1. [Insert issue]\n2. [Insert issue]\n3. [Insert issue]"}
-
-Command support needed:
-${f.command || "None identified at this time."}
-
-ISN / Government support needed:
-${f.isn || "None identified at this time."}
-
-Next 7 / 30 days:
-${f.next || "[Insert next actions]"}
-
-5-minute brief line:
-Overall, the assigned buildings are assessed as ${f.status}. The main concern is ${firstLine(f.bluf) || "[primary concern]"}. I am tracking official requests to closure and will elevate safety, habitability, security, or recurring issues requiring leadership visibility.`;
+  const generate = () => {
+    const f = Object.fromEntries(new FormData(qs("#briefForm")).entries());
+    const out = commanderBriefText(f);
     qs("#briefOutput").value = out;
-  });
-  qs("#copyBrief").addEventListener("click", async () => {
-    const out = qs("#briefOutput").value;
-    if(!out) return alert("Generate the brief first.");
-    await navigator.clipboard.writeText(out);
-    alert("Brief copied.");
-  });
+    return out;
+  };
+  qs("#briefForm").addEventListener("submit", e => { e.preventDefault(); generate(); });
+  qs("#copyBrief").addEventListener("click", () => copyText(qs("#briefOutput").value || generate(), "Brief"));
+  qs("#emailBrief").addEventListener("click", () => prepareMail(`Building Manager Update - ${todayISO()}`, qs("#briefOutput").value || generate()));
+  qs("#exportBriefTxt").addEventListener("click", async () => { if (await requirePinForExport("export the commander brief")) downloadText(`bm-commander-brief-${todayISO()}.txt`, qs("#briefOutput").value || generate()); });
+  qs("#printBrief").addEventListener("click", () => { if (!qs("#briefOutput").value) generate(); window.print(); });
+  generate();
 }
 function firstLine(t){ return (t || "").split(/\n/).map(x=>x.trim()).filter(Boolean)[0] || ""; }
+
+function checklistText() {
+  return (DEFAULT_CHECKLISTS || []).map(cl => {
+    const items = cl.items.map((item, idx) => `- ${state.checklist[checklistKey(cl.id, idx)] ? "[x]" : "[ ]"} ${item}`).join("\n");
+    return `${cl.title}\n${items}`;
+  }).join("\n\n");
+}
+function quickCardsText() {
+  return (QUICK_CARDS || []).map(c => `${c.title}\nLevel: ${c.level}\nDo:\n${(c.do||[]).map(x=>`- ${x}`).join("\n")}\nNotify:\n${(c.notify||[]).map(x=>`- ${x}`).join("\n")}\nDo not:\n${(c.dont||[]).map(x=>`- ${x}`).join("\n")}`).join("\n\n");
+}
+function binderSectionsText() {
+  return (BINDER_SECTIONS || []).map(s => `${s.title}\n${stripHTML(s.html)}`).join("\n\n---\n\n");
+}
+function referencesText() {
+  return (REFERENCES || []).map(r => `- ${r.title}: ${r.covers}\n  ${r.url}`).join("\n");
+}
+function fullBinderText() {
+  const stats = workOrderStats();
+  return `BM Battle Binder Full E-Binder Copy
+Exported: ${new Date().toLocaleString()}
+Version: 1.6
+
+Purpose:
+Personal electronic binder for Building Manager operations. Official reporting remains through QSRMax/USMCMax or approved local processes.
+
+Local tracker summary:
+- Open/current items: ${stats.open.length}
+- Completed/closed items: ${stats.closed.length}
+- Emergency/Urgent open items: ${stats.urgent.length}
+- Aged 14+ days: ${stats.aging14.length}
+- Average resolution for completed items: ${stats.avgResolutionText}
+
+Commander / ISN brief generated from tracker:
+${commanderBriefText({date: todayISO(), buildings: defaultBuildingsCovered(), audience: "ISN / Command"})}
+
+================ QUICK REACTION CARDS ================
+${quickCardsText()}
+
+================ BINDER TABS ================
+${binderSectionsText()}
+
+================ CHECKLISTS ================
+${checklistText()}
+
+================ POCs AND MANAGED BUILDINGS ================
+${masterDirectoryText()}
+
+================ REFERENCES ================
+${referencesText()}
+
+Privacy note: This export may contain work contact information and local tracker notes. Store it securely. Do not enter resident PII, medical information, disciplinary allegations, CAC/DBIDS data, or sensitive security details in this personal app.`;
+}
+async function exportFullBinderTxt() {
+  if (!(await requirePinForExport("export the full e-binder"))) return;
+  downloadText(`bm-full-e-binder-${todayISO()}.txt`, fullBinderText());
+}
+async function renderFullBinderPrint() {
+  if (!(await requirePinForExport("print or export the full e-binder"))) return;
+  const stats = workOrderStats();
+  app.innerHTML = `
+    <div class="toolbar">
+      <button class="ghost" onclick="renderBinderList()">← Back to binder tabs</button>
+      <button onclick="window.print()">Print / Save PDF</button>
+      <button class="ghost" onclick="exportFullBinderTxt()">Export TXT</button>
+    </div>
+    <div class="full-binder-doc">
+      <div class="card print-section">
+        <div class="kicker">Full E-Binder Copy</div>
+        <div class="big">Building Manager Battle Binder</div>
+        <p>Generated ${escapeHTML(new Date().toLocaleString())}. Personal tool only. Official reporting remains through QSRMax/USMCMax or approved local processes.</p>
+        <div class="metric-grid">
+          <div class="metric"><div class="label">Open</div><div class="num">${stats.open.length}</div></div>
+          <div class="metric"><div class="label">Completed</div><div class="num">${stats.closed.length}</div></div>
+          <div class="metric"><div class="label">Avg resolve</div><div class="num">${escapeHTML(stats.avgResolutionText)}</div></div>
+          <div class="metric"><div class="label">Aged 14+</div><div class="num">${stats.aging14.length}</div></div>
+        </div>
+      </div>
+      <div class="card print-section detail"><h1>Commander / ISN Brief</h1><pre class="copybox">${escapeHTML(commanderBriefText({date: todayISO(), buildings: defaultBuildingsCovered(), audience: "ISN / Command"}))}</pre></div>
+      <div class="card print-section detail"><h1>Quick Reaction Cards</h1>${QUICK_CARDS.map(c => `<h2>${escapeHTML(c.title)}</h2>${quickCardHTML(c)}`).join("")}</div>
+      ${BINDER_SECTIONS.map(s => `<div class="card print-section detail"><h1>${escapeHTML(s.title)}</h1>${s.html}</div>`).join("")}
+      <div class="card print-section detail"><h1>Interactive Checklist Status</h1><pre class="copybox">${escapeHTML(checklistText())}</pre></div>
+      <div class="card print-section detail"><h1>POCs and Managed Buildings</h1><pre class="copybox">${escapeHTML(masterDirectoryText())}</pre></div>
+      <div class="card print-section detail"><h1>Reference Library</h1>${REFERENCES.map(r => `<h2>${escapeHTML(r.title)}</h2>${refHTML(r)}`).join("")}</div>
+    </div>
+  `;
+}
 
 function refHTML(r) {
   return `<div class="ref"><p>${escapeHTML(r.covers)}</p><p><a href="${escapeHTML(r.url)}" target="_blank" rel="noopener">Open reference ↗</a></p></div>`;
@@ -1041,9 +1282,20 @@ function renderSettings() {
       <div class="toolbar">
         <button class="good" onclick="exportFullBackup()">One-Button Full Backup</button>
         <button class="ghost" onclick="importData()">Restore Backup</button>
+        <button class="ghost" onclick="renderFullBinderPrint()">Print / Save Full E-Binder</button>
+        <button class="ghost" onclick="exportFullBinderTxt()">Export Full E-Binder TXT</button>
         <button class="ghost" id="resetBackupTimer">Reset 2-Hour Timer</button>
         <button class="danger" id="wipeAll">Wipe Local Data</button>
       </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Display and space</h2>
+      <p class="muted">Use smaller text and compact density on desktop when you want more information on screen. The A− / A+ buttons in the top bar change this quickly.</p>
+      <form id="displaySettingsForm" class="form-grid">
+        <label>Font size<input name="fontSize" type="number" min="12" max="22" step="1" value="${escapeHTML(state.settings.fontSize || 15)}"></label>
+        <label>Screen density<select name="density"><option value="comfortable" ${state.settings.density !== "compact" ? "selected" : ""}>Comfortable</option><option value="compact" ${state.settings.density === "compact" ? "selected" : ""}>Compact</option></select></label>
+        <div class="full toolbar"><button type="submit">Save Display Settings</button><button type="button" class="ghost" id="fontMinusSettings">A−</button><button type="button" class="ghost" id="fontPlusSettings">A+</button></div>
+      </form>
     </div>
     <div class="card" style="margin-top:16px">
       <h2>Backup reminder</h2>
@@ -1082,6 +1334,16 @@ function renderSettings() {
       </ul>
     </div>
   `;
+  qs("#displaySettingsForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target).entries());
+    state.settings.fontSize = clampFontSize(f.fontSize || 15);
+    state.settings.density = f.density === "compact" ? "compact" : "comfortable";
+    saveState();
+    renderSettings();
+  });
+  qs("#fontMinusSettings").addEventListener("click", () => changeFontSize(-1));
+  qs("#fontPlusSettings").addEventListener("click", () => changeFontSize(1));
   qs("#backupSettingsForm").addEventListener("submit", e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target).entries());
@@ -1190,8 +1452,12 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker.register("./service-worker.js").catch(()=>{});
 }
 
+qs("#decreaseFontBtn")?.addEventListener("click", () => changeFontSize(-1));
+qs("#increaseFontBtn")?.addEventListener("click", () => changeFontSize(1));
+qs("#fullBinderBtn")?.addEventListener("click", () => renderFullBinderPrint());
 qs("#lockNowBtn")?.addEventListener("click", lockApp);
 setupAutoLockActivityWatch();
+applyDisplaySettings();
 updateStorageStatus();
 render();
 if (isPinConfigured() && !isUnlocked) showLockScreen();

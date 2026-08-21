@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BM Battle Binder</title>
+  <title>BM Battle Binder v1.6</title>
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="styles.css">
   <meta name="theme-color" content="#111827">
@@ -14,11 +14,16 @@
       <div class="mark">BM</div>
       <div>
         <div class="title">Building Manager Battle Binder</div>
-        <div class="subtitle">Personal electronic binder v1.5 · PIN lock · 2-hour backup reminder · POCs · Buildings · QSRMax/USMCMax first</div>
+        <div class="subtitle">Personal electronic binder v1.6 · font controls · analytics brief · collapsible quick cards · full binder export</div>
       </div>
     </div>
-    <button id="lockNowBtn" class="ghost hidden">Lock</button>
-    <button id="installBtn" class="ghost hidden">Install</button>
+    <div class="top-actions" aria-label="App controls">
+      <button id="decreaseFontBtn" class="ghost compact-btn" title="Decrease font size">A−</button>
+      <button id="increaseFontBtn" class="ghost compact-btn" title="Increase font size">A+</button>
+      <button id="fullBinderBtn" class="ghost compact-btn" title="Print or export the full e-binder">Full Binder</button>
+      <button id="lockNowBtn" class="ghost hidden compact-btn">Lock</button>
+      <button id="installBtn" class="ghost hidden compact-btn">Install</button>
+    </div>
   </header>
 
   <main class="layout">
