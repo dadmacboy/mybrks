@@ -1,15 +1,17 @@
-# BM Battle Binder App v1.9
+# BM Battle Binder App v2.0
 
-Personal local-only Building Manager electronic binder.
+Workflow overhaul focused on field usability.
 
-## v1.9 additions
-- Resident / Guest Binder builder
-- Trash, recycling, bulk waste, and police-call guidance
-- Body-camera/photo-documentation caution
-- Room inventory / check-in/check-out records
-- Building/common-area inventory records
-- Occupancy / housing-entitlement review trigger log
-- No-PII workflow language for command, UH/Housing, and IPAC coordination
+## Main changes
+- Inventory is now a main navigation workflow, not buried inside a generic tab.
+- Inventory has sub-workflows: Room Inventory, Building Inventory, Check-In/Check-Out, and Occupancy/Pay Review Triggers.
+- Work orders remain a no-PII shadow-control log tied to the official QSRMax/USMCMax process.
+- Commander/ISN brief calculates from current and completed work orders.
+- Resident/Guest Binder has trash, recycling, bulk trash, police call, and photo/body-camera caution language.
+- POCs, buildings, onboarding, references, PIN lock, and full backup/export remain available.
+
+## Data
+This version uses local browser storage key `bmBinderApp.v2` and attempts to migrate records from the earlier `bmBinderApp.v1` key in the same browser.
 
 ## Privacy
-Local browser storage only. Do not store resident names, SSNs, pay data, medical details, dependent information, disciplinary allegations, CAC/DBIDS data, or sensitive security details.
+Do not store resident names, SSNs, pay data, medical details, discipline allegations, CAC/DBIDS details, or sensitive security information.
