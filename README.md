@@ -1,4 +1,4 @@
-# BM Battle Binder App v2.0
+# BM Battle Binder App v2.1
 
 Workflow overhaul focused on field usability.
 
@@ -15,3 +15,6 @@ This version uses local browser storage key `bmBinderApp.v2` and attempts to mig
 
 ## Privacy
 Do not store resident names, SSNs, pay data, medical details, discipline allegations, CAC/DBIDS details, or sensitive security information.
+
+
+Version check: v2.1 shows a visible v2.1 badge and Inventory as a main left navigation workflow.

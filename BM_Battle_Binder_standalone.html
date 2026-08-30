@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BM Battle Binder App v2.0</title>
+  <title>BM Battle Binder App v2.1 - Workflow Overhaul</title>
   <style>
     :root{--bg:#f6f7fb;--card:#fff;--ink:#172033;--muted:#667085;--line:#d7dce7;--accent:#2254d6;--accent2:#eef3ff;--danger:#b42318;--warn:#b54708;--good:#067647;--radius:14px;--fs:16px;--gap:14px}
     *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:var(--fs)}
@@ -31,7 +31,7 @@
   </aside>
   <main class="main">
     <div class="topbar">
-      <div><h1 id="pageTitle">Dashboard</h1><div class="muted small" id="pageHelp">Workflow-first layout. Inventory is now its own main section.</div></div>
+      <div><h1 id="pageTitle">Dashboard</h1><div class="muted small" id="pageHelp">v2.1 workflow-first layout. If you see Inventory in the left menu, the overhaul loaded.</div></div>
       <div class="actions no-print">
         <button class="btn" id="fontMinus">Font −</button><button class="btn" id="fontPlus">Font +</button>
         <button class="btn" id="backupBtn">Backup All</button><button class="btn" id="printBtn">Print E-Binder</button><button class="btn" id="lockBtn">Lock</button>
@@ -44,7 +44,7 @@
 (function(){
 const KEY='bmBinderApp.v2'; const OLDKEY='bmBinderApp.v1';
 const tabs=[
-  ['dashboard','Dashboard','Big picture and workflows'],['today','Daily Ops','Daily battle rhythm and checklists'],['work','Work Orders','No-PII work-order control log'],['inventory','Inventory','Room, building, barcode/asset tags, turnover'],['resident','Resident Guide','Guest binder, trash, recycling, police call'],['emergency','Quick Cards','Collapsible response playbooks'],['brief','Commander Brief','Metrics from open and completed work orders'],['pocs','POCs & Buildings','ISN chain, command chain, managed buildings'],['onboarding','Onboarding','Private employment and first-week readiness'],['refs','References','Orders, policies, links'],['settings','Settings','PIN, backup, display, export']
+  ['dashboard','Dashboard','Big picture and workflows'],['today','Daily Ops','Daily battle rhythm and checklists'],['work','Work Orders','No-PII work-order control log'],['inventory','Inventory','ROOM + BLDG INVENTORY, barcode/asset tags, check-in/out'],['resident','Resident Guide','Guest binder, trash, recycling, police call'],['emergency','Quick Cards','Collapsible response playbooks'],['brief','Commander Brief','Metrics from open and completed work orders'],['pocs','POCs & Buildings','ISN chain, command chain, managed buildings'],['onboarding','Onboarding','Private employment and first-week readiness'],['refs','References','Orders, policies, links'],['settings','Settings','PIN, backup, display, export']
 ];
 const quickCards=[
  {title:'Active Water Leak / Flooding',level:'Emergency',body:'Protect life/safety. Avoid electrical hazards. Notify emergency maintenance, ISN chain, and unit POC. Document location, source if safe, affected rooms/common areas, photos if authorized, WO/QSRMax number, and follow-up for moisture/mold.'},
@@ -81,7 +81,7 @@ function nav(){document.getElementById('nav').innerHTML=tabs.map(t=>`<button dat
 function setTitle(){const t=tabs.find(x=>x[0]===active)||tabs[0]; document.getElementById('pageTitle').textContent=t[1]; document.getElementById('pageHelp').textContent=t[2];}
 function render(){nav();setTitle(); const v=document.getElementById('view'); const map={dashboard, today:daily, work:workOrders, inventory, resident, emergency, brief, pocs, onboarding, refs:references, settings}; v.innerHTML=map[active](); wireCommon();}
 function metrics(){const open=state.workOrders.filter(x=>!String(x.status).toLowerCase().includes('closed')&&!x.closedDate); const closed=state.workOrders.filter(x=>String(x.status).toLowerCase().includes('closed')||x.closedDate); const urgent=open.filter(x=>['urgent','emergency'].includes(String(x.priority).toLowerCase())); const aged14=open.filter(x=>daysBetween(x.date)>=14); const durations=closed.map(x=>daysBetween(x.date,x.closedDate||today())).filter(x=>x!==''&&!isNaN(x)); const avg=durations.length?(durations.reduce((a,b)=>a+b,0)/durations.length).toFixed(1):'N/A'; return{open,closed,urgent,aged14,avg}}
-function dashboard(){const m=metrics(); return `<div class="grid"><div class="card col-12"><h2>What do you need to do?</h2><div class="workflow">
+function dashboard(){const m=metrics(); return `<div class="grid"><div class="card col-12"><h2>What do you need to do?</h2><div class="callout"><b>Version check:</b> v2.1 loaded. Inventory is now a main left-side workflow, not buried under Rooms & Inventory.</div><div class="workflow">
 <button data-go="work"><b>Track a work order</b><span class="muted">QSRMax/USMCMax follow-up log</span></button><button data-go="inventory"><b>Inventory a room/building</b><span class="muted">Check-in/out, furniture, asset tags</span></button><button data-go="resident"><b>Build resident guide</b><span class="muted">Trash, recycling, police call</span></button><button data-go="brief"><b>Brief commander/ISN</b><span class="muted">Auto metrics from tracker</span></button><button data-go="emergency"><b>Quick reaction card</b><span class="muted">Leaks, power, typhoon, safety</span></button><button data-go="pocs"><b>Find a POC/building</b><span class="muted">ISN and command chain</span></button>
 </div></div>
 ${metricCard('Open WOs',m.open.length,'Current active items')}${metricCard('Closed WOs',m.closed.length,'Completed items')}${metricCard('Avg days',m.avg,'Closed WO resolution')}${metricCard('Aged 14+',m.aged14.length,'Needs visibility')}
