@@ -1,5 +1,8 @@
-# BM Battle Binder App v2.5
+# BM Battle Binder App v2.9.1
 
-UI/UX cleanup build. Settings moved to the cog wheel. Sidebar grouped by mission workflow. Work Orders added as a main operational lane. Uses local browser storage and optional encrypted backup.
+Patch release adding a visible Start Fresh / Delete All Data control under the cog-wheel Settings modal.
 
-Open `BM_Battle_Binder_standalone.html` in a browser.
+## Start fresh
+Open Settings (cog wheel) > Danger Zone > Start Fresh / Delete All Data. You must type DELETE to confirm.
+
+This clears local BM Battle Binder storage for the current browser and resets the app to a blank state. Download a backup first if you need any data.

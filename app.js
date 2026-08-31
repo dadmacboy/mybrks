@@ -1,1465 +1,318 @@
 
-const qs = (sel, el=document) => el.querySelector(sel);
-const qsa = (sel, el=document) => [...el.querySelectorAll(sel)];
-const app = qs("#app");
-const searchInput = qs("#searchInput");
-const storageKey = "bmBinderApp.v1";
-let currentView = "dashboard";
-let deferredPrompt = null;
+(()=>{
+const KEY='bmBinderApp.v291'; const OLD29='bmBinderApp.v29'; const OLD283='bmBinderApp.v283'; const OLD282='bmBinderApp.v282'; const OLD281='bmBinderApp.v281'; const OLD28='bmBinderApp.v28'; const OLD279='bmBinderApp.v279'; const OLD278='bmBinderApp.v278'; const OLD277='bmBinderApp.v277'; const OLD276='bmBinderApp.v276'; const OLD275='bmBinderApp.v275'; const OLD274='bmBinderApp.v274'; const OLD273='bmBinderApp.v271'; const OLD272='bmBinderApp.v271'; const OLD252='bmBinderApp.v252'; const OLD25='bmBinderApp.v25'; const OLD24='bmBinderApp.v24'; const OLD23='bmBinderApp.v23'; const OLD2='bmBinderApp.v2'; const OLD1='bmBinderApp.v1';
+const tabs=[['dashboard','Operations Dashboard','Status snapshot'],['ops','Daily Ops','Morning, field actions, closeout, 30/60/90'],['workorders','Work Orders','Track work order status'],['roommgmt','Room Management','Check-in, check-out, transfer, turnover'],['accountability','Accountability','Roster, assignments, bedspace picture'],['inventory','Inventory','Room and building inventories'],['ccir','CCIR / Incidents','Command CCIRs, incidents, OPREP-3 review flag'],['commandbrief','Command Brief','Commander-ready BLUF and support needed'],['reports','Reports','Build command and ISN reports'],['importhub','Import Hub','Upload roster, buildings, work orders, inventory, CCIRs'],['contractors','ISN Control','Contractor readiness and lead accountability'],['resident','Resident Guide','Trash, recycling, police call'],['guide','User Guide','Searchable instructions']];
+function ds(){return{settings:{fontSize:20,density:'comfortable',pinEnabled:false,pin:'',privacyAck:false},marines:[],buildings:[],rooms:[],assignments:[],assignmentHistory:[],workOrders:[],dailyLogs:[],roomInventory:[],buildingInventory:[],turnovers:[],ccirs:[],contractors:[],incidents:[],standardInventory:[{item:'Bed frame',qty:'1',category:'Room Furniture',notes:'Standard issue'},{item:'Mattress',qty:'1',category:'Room Furniture',notes:'Standard issue'},{item:'Desk',qty:'1',category:'Room Furniture',notes:'Standard issue'},{item:'Chair',qty:'1',category:'Room Furniture',notes:'Standard issue'},{item:'Wardrobe / wall locker',qty:'1',category:'Room Furniture',notes:'Standard issue'},{item:'Dresser',qty:'1',category:'Room Furniture',notes:'Standard issue'},{item:'Nightstand',qty:'1',category:'Room Furniture',notes:'Standard issue'}],checkRecords:[],units:['III MEF','MCIPAC / MCB Butler','1st Marine Aircraft Wing','3d Marine Division','3d Marine Logistics Group','31st Marine Expeditionary Unit','3d Marine Littoral Regiment','4th Marine Regiment','3d Reconnaissance Battalion','7th Communication Battalion','3d Intelligence Battalion','9th Engineer Support Battalion','Combat Logistics Regiment 3','Combat Logistics Regiment 37','3d Maintenance Battalion','3d Supply Battalion','3d Transportation Support Battalion','3d Medical Battalion','Marine Wing Support Squadron 172','Marine Aircraft Group 36','Camp Foster tenant unit','Camp Courtney tenant unit','Camp Hansen tenant unit','Camp Schwab tenant unit','Camp Kinser tenant unit','MCAS Futenma tenant unit','Other / custom'],handbook:{title:'ISN / Building Manager Local Handbook',text:'Upload or paste the local handbook/SOP once issued. Until then, use common SOFA/internal-control requirements as placeholders.'},ops:{daily:{},insp30:{},insp60:{},insp90:{},ccri:{}},residentGuide:{maintenanceLink:'QSRMax/USMCMax QR/link goes here',trashRules:'Use approved containers only. Do not leave trash in hallways, stairwells, laundry rooms, outside doors, or beside dumpsters.',recyclingRules:'Follow local Okinawa/base sorting rules. Separate cans, plastic bottles, glass, cardboard, paper, bulk items, batteries, bulbs, aerosols, electronics, and hazardous waste as directed.',bulkTrash:'Bulk trash requires coordination. Do not place furniture, mattresses, electronics, or large items outside unless location and pickup are authorized.',policeCall:'Police call zones: entrances, dumpster areas, smoking areas, sidewalks, stairwell entrances, laundry exterior, drainage areas, and assigned exterior areas.'}}}
+function merge(a,b){for(const k in b||{}){if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&a[k])a[k]=merge(a[k],b[k]);else a[k]=b[k]}return a}
+function load(){try{let s=JSON.parse(localStorage.getItem(KEY)); if(s)return merge(ds(),s); let o=JSON.parse(localStorage.getItem(OLD29)||localStorage.getItem(OLD283)||localStorage.getItem(OLD282)||localStorage.getItem(OLD281)||localStorage.getItem(OLD28)||localStorage.getItem(OLD279)||localStorage.getItem(OLD278)||localStorage.getItem(OLD277)||localStorage.getItem(OLD276)||localStorage.getItem(OLD275)||localStorage.getItem(OLD274)||localStorage.getItem(OLD272)||localStorage.getItem(OLD252)||localStorage.getItem(OLD25)||localStorage.getItem(OLD24)||localStorage.getItem(OLD23)||localStorage.getItem(OLD2)||localStorage.getItem(OLD1)||'{}'); if(o){let b=ds(); b.settings=merge(b.settings,o.settings||{}); b.workOrders=o.workOrders||o.issues||[]; b.buildings=o.buildings||[]; b.rooms=o.rooms||[]; b.assignments=o.roomAssignments||[]; b.roomInventory=o.roomInventory||[]; b.buildingInventory=o.buildingInventory||[]; b.residentGuide=merge(b.residentGuide,o.residentGuide||{}); return b}}catch(e){} return ds()}
+let state=load(), active='dashboard', acctSub='morning', invSub='room', opSub='morning', roomMgmtSub='checkin', qGuide='', buildingPreview=[], stdInvPreview=[];
+let previewFilters={roster:{q:'',status:'',building:'',unitName:'',company:'',platoon:'',workSection:'',sex:'',rankGroup:'',sort:'last'},wo:{q:'',status:'',building:'',category:'',sort:'dateDesc'}};
+let liveFilters={marines:{q:'',status:'',building:'',unitName:'',company:'',platoon:'',workSection:'',sex:'',rankGroup:'',sort:'last'},assignments:{q:'',status:'',building:'',sex:'',rankGroup:'',section:'',sort:'building'},rooms:{q:'',building:'',floor:'',wing:'',sexRule:'',rankRule:'',sort:'building'},workOrders:{q:'',status:'',building:'',category:'',sort:'dateDesc'},ccirs:{q:'',category:'',urgency:'',oprep:'',notify:'',sort:'category'},incidents:{q:'',category:'',where:'',notified:'',sort:'dateDesc'},roomInventory:{q:'',building:'',room:'',condition:'',item:'',sort:'building'},buildingInventory:{q:'',building:'',area:'',condition:'',owner:'',sort:'building'},turnovers:{q:'',building:'',room:'',type:'',status:'',sort:'dateDesc'},contractors:{q:'',role:'',lead:'',sofa:'',idCard:'',sort:'name'}};
+applySettings();
+function safeClick(id,fn){let e=document.getElementById(id); if(e)e.onclick=fn}
+function save(){localStorage.setItem(KEY,JSON.stringify(state))} function uid(){return Math.random().toString(36).slice(2)+Date.now().toString(36)} function today(){return new Date().toISOString().slice(0,10)} function esc(s){return String(s??'').replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))} function val(id){let e=document.getElementById(id);return e?e.value:''} function by(id,fn){let e=document.getElementById(id); if(e)e.addEventListener('click',fn)} function title(s){return String(s).replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase())}
+function nav(){const groups=[['Operations',['dashboard','ops','workorders','roommgmt','accountability','inventory','ccir','commandbrief','reports']],['Administration',['importhub','contractors','resident']],['Reference',['guide']]];const icons={dashboard:'▦',ops:'☑',workorders:'◫',roommgmt:'⇄',accountability:'▤',inventory:'▣',ccir:'△',commandbrief:'▱',reports:'▧',importhub:'⇧',contractors:'▥',resident:'▨',guide:'□'};let html='';for(const [g,ids] of groups){html+=`<div class="navGroup"><div class="navLabel">${g}</div>`+ids.map(id=>{let t=tabs.find(x=>x[0]===id);return t?`<button data-tab="${id}" class="${active===id?'active':''}"><span class="navIcon">${icons[id]||'•'}</span><span>${t[1]}</span></button>`:''}).join('')+`</div>`}document.getElementById('nav').innerHTML=html;document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{active=b.dataset.tab;render()})}
+function fallbackPage(id,msg=''){let label=(tabs.find(x=>x[0]===id)||tabs[0])[1];return `<div class="grid"><div class="card col-12 notice warn"><h2>${esc(label)}</h2><p>The page shell loaded, but the detailed renderer did not return content. This fallback prevents a blank tab.</p>${msg?`<pre class="small" style="white-space:pre-wrap">${esc(msg)}</pre>`:''}</div><div class="card col-12"><h3>Available system data</h3><p>Roster: ${(state.marines||[]).length} • Assignments: ${currentAssignments().length} • Work Orders: ${(state.workOrders||[]).length} • CCIRs: ${(state.ccirs||[]).length} • Inventory: ${((state.roomInventory||[]).length+(state.buildingInventory||[]).length)}</p></div></div>`}
+function render(){
+  try{
+    nav();
+    let t=tabs.find(x=>x[0]===active)||tabs[0];
+    let pt=document.getElementById('pageTitle'), ph=document.getElementById('pageHelp'), view=document.getElementById('view');
+    if(pt)pt.textContent=t[1]; if(ph)ph.textContent=t[2];
+    let map={dashboard,ops,workorders,roommgmt:roomManagement,accountability,inventory,ccir,commandbrief:commandBrief,reports,importhub:importHub,contractors,resident,guide};
+    let fn=map[active]||dashboard;
+    let html='';
+    try{html=fn();}catch(pageErr){console.error('Page render failed:',active,pageErr);html=fallbackPage(active,pageErr.message||String(pageErr));}
+    if(!html||!String(html).trim()) html=fallbackPage(active);
+    if(view)view.innerHTML=html;
+    let ps=document.getElementById('pinStatus');if(ps)ps.textContent=state.settings.pinEnabled?'PIN On':'PIN Off';
+    let sp=document.getElementById('sidePin');if(sp)sp.textContent=state.settings.pinEnabled?'PIN On':'PIN Off';
+    try{wire()}catch(wireErr){console.error('Wire failed:',wireErr); let v=document.getElementById('view'); if(v){v.insertAdjacentHTML('afterbegin',`<div class="notice warn"><b>Controls warning:</b> Page content loaded, but one control handler failed. ${esc(wireErr.message||String(wireErr))}</div>`)} }
+  }catch(e){console.error('Fatal render failed:',e);let v=document.getElementById('view'); if(v)v.innerHTML=fallbackPage(active,e.message||String(e));}
+}
+function dashboard(){let m=morningMetrics();let wo=state.workOrders||[];let open=wo.filter(x=>!isClosed(x.status)).length;let aged14=wo.filter(x=>!isClosed(x.status)&&daysOld(x.date)>=14).length;let aged30=wo.filter(x=>!isClosed(x.status)&&daysOld(x.date)>=30).length;let urgent=wo.filter(x=>!isClosed(x.status)&&/urgent|emergency|priority/i.test((x.status||'')+(x.category||'')+(x.next||''))).length;let invIssues=[...(state.roomInventory||[]),...(state.buildingInventory||[])].filter(x=>/missing|damaged|unserviceable/i.test((x.condition||'')+(x.notes||''))).length;let unassigned=Math.max(0,m.rosterCount-m.assigned);let recentWO=wo.slice(0,6).map(w=>`<div class="item"><b>${esc(w.number||'No WO #')}</b> — Bldg ${esc(w.building||'N/A')} ${esc(w.area||'')}<br><span class="muted small">${esc(w.category||'Issue')} • ${esc(w.status||'Open')} • Next: ${esc(w.next||'Not entered')}</span></div>`).join('')||'<p class="muted">No work orders loaded.</p>';return `<div class="grid"><div class="card col-12"><div class="dashHead"><div><h2>Operations Dashboard</h2><p class="muted">Status snapshot. Use the left sidebar to open workflows.</p></div><div class="actions"><span class="chip">v2.9.1</span><span class="chip">Local Data</span></div></div></div>${metric('Roster',m.rosterCount,'Imported Marines')}${metric('Assigned',m.assigned,'Active room assignments')}${metric('Unassigned',unassigned,'Loaded but not assigned')}${metric('Available Beds',vacantBeds(),'Total minus unavailable minus occupied')}${metric('Open WO',open,'Work orders not closed')}${metric('Urgent',urgent,'Urgent/priority indicators')}${metric('Aged 14+',aged14,'Needs follow-up')}${metric('Aged 30+',aged30,'Leadership visibility')}${metric('CCIRs',state.ccirs.length,'Notification triggers')}${metric('Inventory Issues',invIssues,'Missing/damaged/unserviceable')}<div class="card col-6"><h3>Attention Items</h3><div class="list"><div class="item"><b>Work orders:</b> ${open} open / ${aged14} aged 14+ / ${aged30} aged 30+</div><div class="item"><b>Accountability:</b> ${m.rosterCount} roster / ${m.assigned} assigned / ${unassigned} unassigned</div><div class="item"><b>Inventory:</b> ${invIssues} issue indicators</div><div class="item"><b>CCIR matrix:</b> ${state.ccirs.length} triggers loaded</div></div></div><div class="card col-6"><h3>Recent Work Orders</h3><div class="list">${recentWO}</div></div><div class="card col-12"><h3>Quick Search</h3><input id="quickSearch" placeholder="Search roster, assignments, work orders, inventory, CCIR, ISN control..."><div id="quickResults" class="list" style="margin-top:10px"></div></div></div>`}
+function metric(a,b,c){return `<div class="card col-3"><div class="muted small">${a}</div><div class="metric">${b}</div><div class="muted small">${c}</div></div>`}
+function importHub(){return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>Import Hub</h2><p class="muted">All uploads enter here. Loaded data then feeds the working modules.</p></div><span class="chip warn">Sensitive Data</span></div><div class="subnav"><button class="btn primary">Roster</button><button class="btn">Work Orders</button><button class="btn">Buildings</button><button class="btn">Inventory Templates</button><button class="btn">CCIRs</button></div></div>
+<div class="card col-12"><h2>Roster Import</h2><p class="muted small">Use CSV directly. Recommended columns include EDIPI, Rank, Pay Grade, Last, MI, First, UIC, RUC, MCC, Unit Name, Company, Platoon, Work Section, Camp, Camp UIC, Sex, Building, Room, Bed, Floor, Wing.</p><div class="formgrid"><div class="field full"><label>Upload roster CSV</label><input id="rosterFile" type="file" accept=".csv,.txt"></div><div class="field full"><label>Or paste roster CSV</label><textarea id="rosterPaste" placeholder="EDIPI,Rank,Pay Grade,Last,MI,First,UIC,RUC,MCC,Unit Name,Company,Platoon,Work Section,Camp,Camp UIC,Sex,Building,Room,Bed,Floor,Wing"></textarea></div></div><div class="actions"><button id="parseRoster" class="btn primary">Preview roster</button><button id="commitRoster" class="btn good">Import filtered preview into roster</button><button id="clearRosterPreview" class="btn">Clear preview</button><button id="exportRoster" class="btn warn">Export loaded roster CSV - PIN</button></div><div id="rosterPreview" style="margin-top:12px"></div></div>
+<div class="card col-12"><h2>Standard Room Inventory Template</h2><p class="muted small">Load the standard furniture/issue list used during check-in/check-out. CSV columns: Item, Qty, Category, Notes.</p><div class="formgrid"><div class="field full"><label>Upload standard inventory CSV</label><input id="stdInvFile" type="file" accept=".csv,.txt"></div><div class="field full"><label>Or paste template CSV</label><textarea id="stdInvPaste" placeholder="Item,Qty,Category,Notes\nBed frame,1,Room Furniture,Standard issue\nMattress,1,Room Furniture,Standard issue"></textarea></div></div><div class="actions"><button id="previewStdInv" class="btn primary">Preview inventory template</button><button id="commitStdInv" class="btn good">Load template</button><button id="downloadStdInvTemplate" class="btn">Download blank template</button></div><div id="stdInvPreview" style="margin-top:12px">${table(standardInventoryRows(),['item','qty','category','notes'])}</div></div>
+<div class="card col-12"><h2>Work Order Template</h2><p class="muted small">If no official WO number is provided, the app creates a sortable local tracking ID like <b>20260831-FOSTER5901-2A03-001</b>.</p><div class="actions"><button id="downloadWOTemplate" class="btn">Download work order CSV template</button></div></div>
+<div class="card col-12"><h2>Loaded Roster</h2>${liveTable('marines',state.marines,['edipi','rank','payGrade','last','mi','first','uic','ruc','mcc','unitName','company','platoon','workSection','camp','campUIC','sex','building','room','bed','status'],['status','building','unitName','company','platoon','workSection','sex','rankGroup'],[['last','Last name'],['rank','Rank/pay grade'],['building','Building/room'],['section','Work section']],['edipi','last','first','rank','unitName','company','platoon','workSection','building','room','sex'])}</div></div>`}
+function roster(){return importHub()}
+let rosterPreview=[]; let woPreview=[]; let ccirPreview=[]; let woEditIndex=null;
+function uniq(arr,key){let vals=[...new Set((arr||[]).map(x=>String(x[key]||'').trim()).filter(Boolean))];return vals.sort((a,b)=>a.localeCompare(b));}
+function matchSearch(obj,q){q=String(q||'').trim().toLowerCase(); if(!q)return true; return Object.values(obj||{}).some(v=>String(v||'').toLowerCase().includes(q));}
+function filteredRosterPreview(){let f=previewFilters.roster, arr=[...(rosterPreview||[])];arr=arr.filter(r=>matchSearch(r,f.q)&&(!f.status||String(r.status||'')===f.status)&&(!f.building||String(r.building||'')===f.building)&&(!f.unitName||String(r.unitName||'')===f.unitName)&&(!f.company||String(r.company||'')===f.company)&&(!f.platoon||String(r.platoon||'')===f.platoon)&&(!f.workSection||String(r.workSection||'')===f.workSection)&&(!f.sex||String(r.sex||'')===f.sex)&&(!f.rankGroup||String(r.rankGroup||'')===f.rankGroup));let sort=f.sort||'last';arr.sort((a,b)=>{if(sort==='rank')return String(a.payGrade||a.rank||'').localeCompare(String(b.payGrade||b.rank||'')); if(sort==='building')return String(a.building||'').localeCompare(String(b.building||''))||String(a.room||'').localeCompare(String(b.room||'')); if(sort==='section')return String(a.workSection||'').localeCompare(String(b.workSection||''))||String(a.last||'').localeCompare(String(b.last||'')); return String(a.last||'').localeCompare(String(b.last||''))||String(a.first||'').localeCompare(String(b.first||''));});return arr;}
+function filteredWOPreview(){let f=previewFilters.wo, arr=[...(woPreview||[])];arr=arr.filter(r=>matchSearch(r,f.q)&&(!f.status||String(r.status||'')===f.status)&&(!f.building||String(r.building||'')===f.building)&&(!f.category||String(r.category||'')===f.category));let sort=f.sort||'dateDesc';arr.sort((a,b)=>{if(sort==='dateAsc')return String(a.date||'').localeCompare(String(b.date||'')); if(sort==='status')return String(a.status||'').localeCompare(String(b.status||'')); if(sort==='building')return String(a.building||'').localeCompare(String(b.building||''))||String(a.area||'').localeCompare(String(b.area||'')); return String(b.date||'').localeCompare(String(a.date||''));});return arr;}
+function optList(vals,selected){return '<option value="">All</option>'+vals.map(v=>`<option value="${esc(v)}" ${String(selected||'')===String(v)?'selected':''}>${esc(v)}</option>`).join('')}
+function renderRosterPreview(){let el=document.getElementById('rosterPreview'); if(!el)return; let f=previewFilters.roster, rows=filteredRosterPreview(); el.innerHTML=`<div class="section-title"><h3>Preview</h3><span class="pill">${rows.length} of ${(rosterPreview||[]).length} visible</span></div><div class="formgrid compact"><div class="field wide"><label>Search preview</label><input id="rp_q" value="${esc(f.q)}" placeholder="Name, EDIPI, unit, room..."></div><div class="field"><label>Status</label><select id="rp_status">${optList(uniq(rosterPreview,'status'),f.status)}</select></div><div class="field"><label>Building</label><select id="rp_building">${optList(uniq(rosterPreview,'building'),f.building)}</select></div><div class="field"><label>Unit</label><select id="rp_unitName">${optList(uniq(rosterPreview,'unitName'),f.unitName)}</select></div><div class="field"><label>Company</label><select id="rp_company">${optList(uniq(rosterPreview,'company'),f.company)}</select></div><div class="field"><label>Platoon</label><select id="rp_platoon">${optList(uniq(rosterPreview,'platoon'),f.platoon)}</select></div><div class="field"><label>Work Section</label><select id="rp_workSection">${optList(uniq(rosterPreview,'workSection'),f.workSection)}</select></div><div class="field"><label>Sex</label><select id="rp_sex">${optList(uniq(rosterPreview,'sex'),f.sex)}</select></div><div class="field"><label>Rank Group</label><select id="rp_rankGroup">${optList(uniq(rosterPreview,'rankGroup'),f.rankGroup)}</select></div><div class="field"><label>Sort</label><select id="rp_sort"><option value="last" ${f.sort==='last'?'selected':''}>Last name</option><option value="rank" ${f.sort==='rank'?'selected':''}>Rank/pay grade</option><option value="building" ${f.sort==='building'?'selected':''}>Building/room</option><option value="section" ${f.sort==='section'?'selected':''}>Work section</option></select></div></div><div class="actions"><button id="rp_reset" class="btn">Reset preview filters</button><span class="muted small">Import uses only the visible filtered rows.</span></div>`+table(rows,['edipi','last','mi','first','rank','payGrade','rankGroup','sex','workSection','unitName','company','platoon','camp','building','room','bed','status']); wireRosterPreviewFilters();}
+function renderWOPreview(){let el=document.getElementById('woPreview'); if(!el)return; let f=previewFilters.wo, rows=filteredWOPreview(); el.innerHTML=`<div class="section-title"><h3>Preview</h3><span class="pill">${rows.length} of ${(woPreview||[]).length} visible</span></div><div class="formgrid compact"><div class="field wide"><label>Search preview</label><input id="wp_q" value="${esc(f.q)}" placeholder="WO #, room, next action..."></div><div class="field"><label>Status</label><select id="wp_status">${optList(uniq(woPreview,'status'),f.status)}</select></div><div class="field"><label>Building</label><select id="wp_building">${optList(uniq(woPreview,'building'),f.building)}</select></div><div class="field"><label>Category</label><select id="wp_category">${optList(uniq(woPreview,'category'),f.category)}</select></div><div class="field"><label>Sort</label><select id="wp_sort"><option value="dateDesc" ${f.sort==='dateDesc'?'selected':''}>Newest date</option><option value="dateAsc" ${f.sort==='dateAsc'?'selected':''}>Oldest date</option><option value="status" ${f.sort==='status'?'selected':''}>Status</option><option value="building" ${f.sort==='building'?'selected':''}>Building/area</option></select></div></div><div class="actions"><button id="wp_reset" class="btn">Reset preview filters</button><span class="muted small">Import uses only the visible filtered rows, so filter out Closed if you do not want them imported.</span></div>`+table(rows,['date','building','area','number','category','status','next']); wireWOPreviewFilters();}
+function wireRosterPreviewFilters(){[['rp_q','q'],['rp_status','status'],['rp_building','building'],['rp_unitName','unitName'],['rp_company','company'],['rp_platoon','platoon'],['rp_workSection','workSection'],['rp_sex','sex'],['rp_rankGroup','rankGroup'],['rp_sort','sort']].forEach(([id,k])=>{let e=document.getElementById(id); if(e)e.oninput=e.onchange=()=>{previewFilters.roster[k]=e.value;renderRosterPreview();};}); by('rp_reset',()=>{previewFilters.roster={q:'',status:'',building:'',unitName:'',company:'',platoon:'',workSection:'',sex:'',rankGroup:'',sort:'last'};renderRosterPreview();});}
+function wireWOPreviewFilters(){[['wp_q','q'],['wp_status','status'],['wp_building','building'],['wp_category','category'],['wp_sort','sort']].forEach(([id,k])=>{let e=document.getElementById(id); if(e)e.oninput=e.onchange=()=>{previewFilters.wo[k]=e.value;renderWOPreview();};}); by('wp_reset',()=>{previewFilters.wo={q:'',status:'',building:'',category:'',sort:'dateDesc'};renderWOPreview();});}
 
-const state = loadState();
-let isUnlocked = !(state.settings?.pinEnabled && state.settings?.pinHash);
-let pinEntry = "";
-let lockTimer = null;
+function parseCSV(text){let rows=[],row=[],cur='',q=false;for(let i=0;i<text.length;i++){let c=text[i],n=text[i+1]; if(c==='"'){if(q&&n==='"'){cur+='"';i++}else q=!q}else if(c===','&&!q){row.push(cur.trim());cur=''}else if((c==='\n'||c==='\r')&&!q){if(c==='\r'&&n==='\n')i++;row.push(cur.trim());cur=''; if(row.some(x=>x!==''))rows.push(row); row=[]}else cur+=c} row.push(cur.trim()); if(row.some(x=>x!==''))rows.push(row); return rows}
+function norm(h){return String(h).toLowerCase().replace(/[^a-z0-9]/g,'')} function pick(obj,names){for(let n of names){let k=Object.keys(obj).find(k=>norm(k)===norm(n)); if(k)return obj[k]} return''}
+function previewRoster(text){let rows=parseCSV(text); if(!rows.length)return[]; let heads=rows[0]; return rows.slice(1).map(r=>{let o={};heads.forEach((h,i)=>o[h]=r[i]||''); let rank=pick(o,['rank','grade','rankgrade']); let payGrade=pick(o,['paygrade','pay grade','pay_grade','grade']); let unitName=pick(o,['unitname','unit name','unit','command']); let building=pick(o,['building','bldg','bldg #','bldg number','building number','barracks building','assigned building']); let room=pick(o,['room','room number','roomnumber','assigned room','barracks room']); let bed=pick(o,['bed','bed space','rack','bunk','bedspace']); let floor=pick(o,['floor','deck']); let wing=pick(o,['wing','section wing']); return {id:uid(),edipi:pick(o,['edipi','dodid','dod id','dodidnumber','dodid number']),rank,payGrade,last:pick(o,['last','lastname','last name','lname']),mi:pick(o,['mi','middleinitial','middle initial']),first:pick(o,['first','firstname','first name','fname']),uic:pick(o,['uic']),ruc:pick(o,['ruc']),mcc:pick(o,['mcc']),unitName,company:pick(o,['company','co']),platoon:pick(o,['platoon','plt']),workSection:pick(o,['worksection','work section','section','shop']),camp:pick(o,['camp','base','installation']),campUIC:pick(o,['campuic','camp uic','installation uic']),building,room,bed,floor,wing,rankGroup:rankGroup(rank||payGrade),sex:pick(o,['sex','gender']),status:(building||room||bed)?'Assigned from roster':'On roster'}})}
+function previewWorkOrders(text){let rows=parseCSV(text); if(!rows.length)return[]; let heads=rows[0]; return rows.slice(1).map(r=>{let o={};heads.forEach((h,i)=>o[h]=r[i]||''); return {date:pick(o,['date','reported date','created','opened'])||today(),building:pick(o,['building','bldg','bldg number']),area:pick(o,['room / area','room area','area','room','location']),number:pick(o,['official wo #','official wo','wo #','work order','work order number','qsr','qsrmax']),category:pick(o,['category','type','issue type']),status:pick(o,['status','state'])||'Open',next:pick(o,['next action','next','follow up','follow-up','action'])};}).filter(x=>x.building||x.area||x.number||x.category)}
+function previewCCIRs(text){let rows=parseCSV(text); if(!rows.length)return[]; let heads=rows[0]; return rows.slice(1).map(r=>{let o={};heads.forEach((h,i)=>o[h]=r[i]||''); return {category:pick(o,['category','ccir category','incident category']),trigger:pick(o,['trigger / threshold','trigger','threshold','reporting trigger']),notify:pick(o,['notify who','notify','notification','who to notify']),urgency:pick(o,['urgency','timeline','notification timeline'])||'Review',oprep:pick(o,['oprep-3/sir consideration','oprep','sir','oprep3','oprep consideration'])||'Review required by command',info:pick(o,['required info','required information','5w','information required'])||'5Ws, status, actions taken, assistance required, command notified, POC',notes:pick(o,['notes','command wording','remarks'])};}).filter(x=>x.category||x.trigger||x.notify)}
 
-function clampFontSize(value) {
-  const n = Number(value || 15);
-  return Math.min(22, Math.max(12, Number.isFinite(n) ? n : 15));
-}
-function applyDisplaySettings() {
-  const fontSize = clampFontSize(state?.settings?.fontSize || 15);
-  document.documentElement.style.setProperty("--base-font-size", `${fontSize}px`);
-  document.body?.classList.toggle("density-compact", (state?.settings?.density || "comfortable") === "compact");
-}
-function changeFontSize(delta) {
-  state.settings.fontSize = clampFontSize((state.settings.fontSize || 15) + delta);
-  saveState();
-  render();
-}
+function rankGroup(r){r=String(r).toUpperCase(); if(['PVT','PV2','PFC','LCPL'].some(x=>r.includes(x)))return'Non-NCO'; if(['CPL','SGT'].some(x=>r.includes(x)))return'NCO'; if(['SSGT','GYSGT','MSGT','1STSGT','MGYSGT','SGTMAJ'].some(x=>r.includes(x)))return'SNCO'; if(['WO','CWO','LT','CAPT','MAJ','COL'].some(x=>r.includes(x)))return'Officer/Warrant'; return''}
+function accountability(){let sub={morning:accountabilityRosterView,setup:buildingSetupView,rooms:roomMap,priorities:priorityView}[acctSub]||accountabilityRosterView;let labels={morning:'Roster / Snapshot',setup:'Building Setup',rooms:'Room / Bed Map',priorities:'Housing Priorities'};return `<div class="subnav">${['morning','setup','rooms','priorities'].map(s=>`<button class="btn ${acctSub===s?'active':''}" data-acct="${s}">${labels[s]||title(s)}</button>`).join('')}</div>${sub()}`}
+function accountabilityRosterView(){return morningView()}
+function isClosed(s){return String(s||'').trim().toLowerCase()==='closed'} function isVacated(s){return String(s||'').trim().toLowerCase()==='vacated'}
+function currentAssignments(){let active=(state.assignments||[]).filter(x=>!isVacated(x.status));let ids=new Set(active.map(x=>String(x.edipi||'').trim()).filter(Boolean));(state.marines||[]).forEach(m=>{let id=String(m.edipi||'').trim();if((m.building||m.room||m.bed)&&(!id||!ids.has(id)))active.push({...m,building:m.building||'',room:m.room||'',bed:m.bed||'',section:m.workSection||m.section||'',status:m.status||'Assigned from roster',date:m.assignmentDate||''})});return active}function morningMetrics(){let active=currentAssignments();let roster=state.marines||[];let assignedIds=new Set(active.map(x=>String(x.edipi||'').trim()).filter(Boolean));let unassigned=roster.filter(m=>!(m.building||m.room||m.bed)&&!assignedIds.has(String(m.edipi||'').trim())).length;return{active,roster,rosterCount:roster.length,assigned:active.length,unassigned,femaleRoster:roster.filter(x=>/^f/i.test(x.sex)).length,female:active.filter(x=>/^f/i.test(x.sex)).length,byRank:group(active,'rankGroup'),bySex:group(active,'sex'),bySection:group(active,'section'),rosterByRank:group(roster,'rankGroup'),rosterBySex:group(roster,'sex'),rosterBySection:group(roster,'workSection')}} function group(arr,k){return (arr||[]).reduce((a,x)=>(a[x[k]||'Unknown']=(a[x[k]||'Unknown']||0)+1,a),{})} function vacantBeds(){return totalVacantBeds()}
+function morningView(){let m=morningMetrics();return `<div class="grid">${metric('Roster',m.rosterCount,'Imported Marines')}${metric('Assigned',m.assigned,'Active room assignments')}${metric('Unassigned',m.unassigned,'Roster not assigned')}${metric('Available beds',vacantBeds(),'Total minus unavailable minus occupied')}${metric('Female roster',m.femaleRoster,'Separate space planning')}${metric('Female assigned',m.female,'Assigned female Marines')}${metric('Sections',Object.keys(m.rosterBySection).length,'Roster section view')}<div class="card col-4"><h3>Roster by rank group</h3>${kv(m.rosterByRank)}</div><div class="card col-4"><h3>Roster by sex</h3>${kv(m.rosterBySex)}</div><div class="card col-4"><h3>Roster by section</h3>${kv(m.rosterBySection)}</div><div class="card col-12"><div class="section-title"><h2>Imported Roster</h2><span class="pill">${m.rosterCount} records</span></div>${liveTable('marines',state.marines,['edipi','rank','payGrade','last','mi','first','unitName','company','platoon','workSection','camp','sex','status'],['status','building','unitName','company','platoon','workSection','sex','rankGroup'],[['last','Last name'],['rank','Rank/pay grade'],['building','Building/room'],['section','Work section']],['edipi','last','first','rank','unitName','company','platoon','workSection','building','room','sex'])}</div><div class="card col-12"><div class="section-title"><h2>Room Assignments</h2><button id="exportMorning" class="btn">Copy morning report</button></div>${liveTable('assignments',state.assignments,['date','building','room','edipi','last','first','rank','rankGroup','sex','section','status'],['status','building','sex','rankGroup','section'],[['dateDesc','Newest date'],['dateAsc','Oldest date'],['building','Building/room'],['section','Section']],['edipi','last','first','rank','building','room','sex','section','status'])}</div></div>`}
+function kv(o){return Object.keys(o).length?Object.entries(o).map(([k,v])=>`<div class="item"><b>${esc(k)}</b><span style="float:right">${v}</span></div>`).join(''):'<p class="muted">No data.</p>'}
 
-function defaultState() {
-  return {
-    issues: [],
-    checklist: {},
-    pocs: [],
-    buildings: [],
-    settings: {
-      officialSystem: "QSRMax/USMCMax",
-      backupReminderEnabled: true,
-      backupReminderHours: 2,
-      lastBackupAt: "",
-      lastBackupPromptAt: "",
-      pinEnabled: false,
-      pinHash: "",
-      pinSalt: "",
-      pinAutoLockMinutes: 15,
-      fontSize: 15,
-      density: "comfortable"
-    }
-  };
-}
-function normalizeState(raw) {
-  const base = defaultState();
-  const input = raw && typeof raw === "object" ? raw : {};
-  const merged = Object.assign(base, input);
-  merged.issues = Array.isArray(input.issues) ? input.issues : [];
-  merged.pocs = Array.isArray(input.pocs) ? input.pocs : [];
-  merged.buildings = Array.isArray(input.buildings) ? input.buildings : [];
-  merged.checklist = input.checklist && typeof input.checklist === "object" ? input.checklist : {};
-  merged.settings = Object.assign(defaultState().settings, input.settings || {});
-  if (!merged.settings.backupReminderHours || Number(merged.settings.backupReminderHours) <= 0) merged.settings.backupReminderHours = 2;
-  if (!merged.settings.pinAutoLockMinutes || Number(merged.settings.pinAutoLockMinutes) <= 0) merged.settings.pinAutoLockMinutes = 15;
-  merged.settings.fontSize = clampFontSize(merged.settings.fontSize || 15);
-  if (!merged.settings.density || !["comfortable","compact"].includes(merged.settings.density)) merged.settings.density = "comfortable";
-  if (!merged.settings.pinHash || !merged.settings.pinSalt) merged.settings.pinEnabled = false;
-  return merged;
-}
-function loadState() {
-  try {
-    return normalizeState(JSON.parse(localStorage.getItem(storageKey) || "{}"));
-  } catch {
-    return defaultState();
-  }
-}
-function saveState() {
-  state.settings.fontSize = clampFontSize(state.settings.fontSize || 15);
-  localStorage.setItem(storageKey, JSON.stringify(state));
-  applyDisplaySettings();
-  updateStorageStatus();
-}
-function updateStorageStatus() {
-  const count = (state.issues || []).length;
-  const pocCount = (state.pocs || []).length;
-  const bldgCount = (state.buildings || []).length;
-  const last = state.settings?.lastBackupAt ? ` · last backup ${new Date(state.settings.lastBackupAt).toLocaleString()}` : " · no backup yet";
-  qs("#storageStatus").textContent = `${count} issue item${count === 1 ? "" : "s"} · ${pocCount} POC${pocCount === 1 ? "" : "s"} · ${bldgCount} building${bldgCount === 1 ? "" : "s"}${last}`;
-}
-function escapeHTML(v) {
-  return String(v ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
-}
 
-function randomSalt() {
-  if (window.crypto?.getRandomValues) {
-    const arr = new Uint32Array(4);
-    window.crypto.getRandomValues(arr);
-    return [...arr].map(n => n.toString(16).padStart(8, "0")).join("");
-  }
-  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
-}
-function fallbackHash(str) {
-  let h1 = 0xdeadbeef ^ str.length;
-  let h2 = 0x41c6ce57 ^ str.length;
-  for (let i = 0; i < str.length; i++) {
-    const ch = str.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
-}
-async function hashPin(pin, salt) {
-  const material = `${salt}:${pin}`;
-  if (window.crypto?.subtle && window.TextEncoder) {
-    const bytes = new TextEncoder().encode(material);
-    const digest = await window.crypto.subtle.digest("SHA-256", bytes);
-    return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2,"0")).join("");
-  }
-  return fallbackHash(material);
-}
-function isPinConfigured() {
-  return !!(state.settings?.pinEnabled && state.settings?.pinHash && state.settings?.pinSalt);
-}
-function updateLockButton() {
-  const btn = qs("#lockNowBtn");
-  if (!btn) return;
-  btn.classList.toggle("hidden", !isPinConfigured() || !isUnlocked);
-}
-function showLockScreen(message="") {
-  const screen = qs("#lockScreen");
-  if (!screen) return;
-  if (!isPinConfigured() || isUnlocked) {
-    screen.classList.add("hidden");
-    document.body.classList.remove("locked");
-    updateLockButton();
-    return;
-  }
-  const dots = [0,1,2,3].map(i => `<span class="pin-dot ${pinEntry.length > i ? "filled" : ""}"></span>`).join("");
-  screen.innerHTML = `
-    <div class="lock-card">
-      <div class="kicker">PIN Required</div>
-      <h1>Building Manager Battle Binder</h1>
-      <p>Enter your 4-digit PIN to unlock this personal binder on this browser.</p>
-      <div class="pin-dots" aria-hidden="true">${dots}</div>
-      <div class="pin-pad">
-        ${[1,2,3,4,5,6,7,8,9].map(n => `<button type="button" data-pin="${n}">${n}</button>`).join("")}
-        <button type="button" class="ghost" data-pin="clear">Clear</button>
-        <button type="button" data-pin="0">0</button>
-        <button type="button" class="ghost" data-pin="back">⌫</button>
-      </div>
-      <div class="lock-error">${escapeHTML(message || "")}</div>
-      <div class="lock-meta">Privacy lock only. Backups remain readable JSON unless you store them securely.</div>
-    </div>
-  `;
-  screen.classList.remove("hidden");
-  document.body.classList.add("locked");
-  updateLockButton();
-  qsa("[data-pin]", screen).forEach(btn => btn.addEventListener("click", () => handlePinPad(btn.dataset.pin)));
-}
-async function handlePinPad(value) {
-  if (value === "clear") pinEntry = "";
-  else if (value === "back") pinEntry = pinEntry.slice(0, -1);
-  else if (/^\d$/.test(value) && pinEntry.length < 4) pinEntry += value;
-  if (pinEntry.length === 4) {
-    const entered = await hashPin(pinEntry, state.settings.pinSalt);
-    if (entered === state.settings.pinHash) {
-      unlockApp();
-      return;
-    }
-    pinEntry = "";
-    showLockScreen("Incorrect PIN. Try again.");
-    return;
-  }
-  showLockScreen();
-}
-function lockApp() {
-  if (!isPinConfigured()) return;
-  isUnlocked = false;
-  pinEntry = "";
-  showLockScreen();
-}
-function unlockApp() {
-  isUnlocked = true;
-  pinEntry = "";
-  qs("#lockScreen")?.classList.add("hidden");
-  document.body.classList.remove("locked");
-  updateLockButton();
-  resetAutoLockTimer();
-}
-function getAutoLockMs() {
-  const mins = Math.max(1, Number(state.settings.pinAutoLockMinutes || 15));
-  return mins * 60 * 1000;
-}
-function resetAutoLockTimer() {
-  if (lockTimer) clearTimeout(lockTimer);
-  if (!isPinConfigured() || !isUnlocked) return;
-  lockTimer = setTimeout(() => lockApp(), getAutoLockMs());
-}
-async function setNewPin(pin) {
-  const salt = randomSalt();
-  const hash = await hashPin(pin, salt);
-  state.settings.pinEnabled = true;
-  state.settings.pinSalt = salt;
-  state.settings.pinHash = hash;
-  saveState();
-  isUnlocked = true;
-  updateLockButton();
-  resetAutoLockTimer();
-}
-async function verifyCurrentPin(pin) {
-  if (!isPinConfigured()) return true;
-  const hash = await hashPin(pin, state.settings.pinSalt);
-  return hash === state.settings.pinHash;
-}
-function pinModal(message, title="PIN Verification") {
-  if (!isPinConfigured()) return Promise.resolve(true);
-  return new Promise(resolve => {
-    const overlay = document.createElement("div");
-    overlay.className = "pin-modal";
-    overlay.innerHTML = `
-      <div class="pin-modal-card">
-        <div class="kicker">${escapeHTML(title)}</div>
-        <h2>Enter PIN</h2>
-        <p>${escapeHTML(message || "Enter your PIN to continue.")}</p>
-        <input id="pinModalInput" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" placeholder="4-digit PIN">
-        <div class="lock-error" id="pinModalError"></div>
-        <div class="toolbar">
-          <button type="button" id="pinModalConfirm">Continue</button>
-          <button type="button" class="ghost" id="pinModalCancel">Cancel</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(overlay);
-    const input = qs("#pinModalInput", overlay);
-    const error = qs("#pinModalError", overlay);
-    const cleanup = value => { overlay.remove(); resolve(value); };
-    const submit = async () => {
-      const pin = (input.value || "").trim();
-      if (!/^\d{4}$/.test(pin)) { error.textContent = "Enter a 4-digit PIN."; return; }
-      const ok = await verifyCurrentPin(pin);
-      if (!ok) { error.textContent = "Incorrect PIN."; input.value = ""; input.focus(); return; }
-      cleanup(true);
-    };
-    qs("#pinModalConfirm", overlay).addEventListener("click", submit);
-    qs("#pinModalCancel", overlay).addEventListener("click", () => cleanup(false));
-    input.addEventListener("keydown", e => { if (e.key === "Enter") submit(); if (e.key === "Escape") cleanup(false); });
-    setTimeout(() => input.focus(), 50);
+function buildingOptions(selected=''){let bs=buildingList();let opts='<option value="">Select building</option>'+bs.map(b=>`<option value="${esc(b)}" ${String(selected)===String(b)?'selected':''}>${esc(b)}</option>`).join('');return opts+'<option value="Other / not listed" '+(selected==='Other / not listed'?'selected':'')+'>Other / not listed</option>'}
+function compactBuilding(b){return String(b||'NA').replace(/[^A-Za-z0-9]/g,'').toUpperCase()||'NA'}
+function compactArea(a){return String(a||'AREA').replace(/[^A-Za-z0-9]/g,'').toUpperCase().slice(0,12)||'AREA'}
+function dateKey(d){return String(d||today()).replace(/[^0-9]/g,'').slice(0,8)||today().replace(/-/g,'')}
+function generateLocalWO(date,building,area){let prefix=`${dateKey(date)}-${compactBuilding(building)}-${compactArea(area)}`;let count=(state.workOrders||[]).filter(w=>String(w.number||'').startsWith(prefix)).length+1;return `${prefix}-${String(count).padStart(3,'0')}`}
+function ensureWorkOrderNumber(r){if(!String(r.number||'').trim())r.number=generateLocalWO(r.date,r.building,r.area);return r}
+function parseStandardInventory(text){let rows=parseCSV(text);if(!rows.length)return[];let heads=rows[0];return rows.slice(1).map(r=>{let o={};heads.forEach((h,i)=>o[h]=r[i]||'');return {id:uid(),item:pick(o,['item','furniture','description','standard item']),qty:pick(o,['qty','quantity','expected','standard qty'])||'1',category:pick(o,['category','type'])||'Room Furniture',notes:pick(o,['notes','remarks'])}}).filter(x=>x.item)}
+function standardInventoryRows(){return (state.standardInventory&&state.standardInventory.length?state.standardInventory:ds().standardInventory)}
+function inventoryChecklistHtml(prefix='ci'){let rows=standardInventoryRows();return `<div class="actions"><button type="button" class="btn" id="${prefix}_all">Select all present</button><button type="button" class="btn" id="${prefix}_none">Clear all</button><span class="muted small">Missing items create issue notes on the inventory sheet.</span></div><div class="tablewrap"><table><thead><tr><th>Present</th><th>Item</th><th>Standard Qty</th><th>Issued Qty</th><th>Notes</th></tr></thead><tbody>${rows.map((x,i)=>`<tr><td><input class="${prefix}_present" data-i="${i}" type="checkbox" checked></td><td>${esc(x.item)}</td><td>${esc(x.qty||'1')}</td><td><input class="${prefix}_qty" data-i="${i}" value="${esc(x.qty||'1')}"></td><td><input class="${prefix}_note" data-i="${i}" placeholder="Missing/damaged/condition note"></td></tr>`).join('')}</tbody></table></div>`}
+function collectInventory(prefix='ci'){let rows=standardInventoryRows();return rows.map((x,i)=>{let present=document.querySelector(`.${prefix}_present[data-i="${i}"]`);let qty=document.querySelector(`.${prefix}_qty[data-i="${i}"]`);let note=document.querySelector(`.${prefix}_note[data-i="${i}"]`);return {item:x.item,standardQty:x.qty||'1',present:!!(present&&present.checked),issuedQty:qty?qty.value:'',notes:note?note.value:''}})}
+function inventorySheetText(kind='CHECK-IN'){let marine=`${val('as_rank')||''} ${val('as_last')||''}, ${val('as_first')||''}`.trim();let inv=collectInventory('ci');let missing=inv.filter(x=>!x.present);return `${kind} ROOM INVENTORY SHEET\nDate: ${today()}\nMarine: ${marine}\nEDIPI: ${val('as_edipi')||''}\nBuilding/Room/Bed: ${val('as_building')||''} / ${val('as_room')||''} / ${val('as_bed')||''}\n\nISSUED / PRESENT ITEMS:\n${inv.map(x=>`- ${x.present?'[X]':'[ ]'} ${x.item} | standard ${x.standardQty} | issued ${x.issuedQty||''} | ${x.notes||''}`).join('\n')}\n\nMISSING / NOT ISSUED:\n${missing.length?missing.map(x=>`- ${x.item}: ${x.notes||'Not present'}`).join('\n'):'- None noted'}\n\nResident/Marine notes:\n${val('ci_notes')||''}\n\nBuilding Manager: ____________________\nResident: ____________________`}
+function csvTemplateWO(){return 'Date,Building,Room / Area,Official WO #,Category,Status,Next Action,Description\n'+`${today()},FOSTER-5901,2A03,,HVAC,Open,Submit/verify official ticket,Room AC not cooling\n`}
+function buildingList(){let archived=archivedBuildingSet();let vals=[...(state.buildings||[]).filter(b=>!archived.has(String(b.building||'').trim())).map(b=>b.building),...(state.rooms||[]).map(r=>r.building),...(state.marines||[]).map(m=>m.building),...(state.assignments||[]).map(a=>a.building),...(state.workOrders||[]).map(w=>w.building),...(state.roomInventory||[]).map(x=>x.building),...(state.buildingInventory||[]).map(x=>x.building),...(state.turnovers||[]).map(x=>x.building)].filter(Boolean).map(x=>String(x).trim()).filter(Boolean).filter(x=>!archived.has(x));return [...new Set(vals)].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))}
+function selectedBriefBuildings(){let el=document.getElementById('cb_buildings');if(!el)return[];return Array.from(el.selectedOptions).map(o=>o.value).filter(Boolean)}
+function inBuildings(x,list){if(!list||!list.length)return true;return list.includes(String((x&&x.building)||'').trim())}
+function archivedBuildingSet(){return new Set((state.buildings||[]).filter(b=>/archived|inactive/i.test(String(b.status||''))).map(b=>String(b.building||'').trim()).filter(Boolean))}
+function buildingImpactCounts(b){let name=String(b||'').trim();let match=x=>String((x&&x.building)||'').trim()===name;return{assigned:currentAssignments().filter(match).length,roster:(state.marines||[]).filter(match).length,workOrders:(state.workOrders||[]).filter(match).length,rooms:(state.rooms||[]).filter(match).length,roomInventory:(state.roomInventory||[]).filter(match).length,buildingInventory:(state.buildingInventory||[]).filter(match).length,turnovers:(state.turnovers||[]).filter(match).length,fieldActions:(state.dailyLogs||[]).filter(match).length}}
+
+function wingList(s){let raw=String(s||'A/B').trim();let parts=raw.split(/[\/;,|]+|\s+and\s+/i).map(x=>x.trim()).filter(Boolean);return parts.length?parts:['A','B']}
+function numField(v,d=0){let n=Number(String(v??'').replace(/[^0-9.]/g,''));return Number.isFinite(n)?n:d}
+function previewBuildingSetup(text){let rows=parseCSV(text);if(!rows.length)return[];let heads=rows[0];return rows.slice(1).map(r=>{let o={};heads.forEach((h,i)=>o[h]=r[i]||'');let building=pick(o,['building','bldg','bldg number','building number','barracks building']);let camp=pick(o,['camp','base','installation']);let floors=numField(pick(o,['floors','floor count','number of floors']),0);let wings=pick(o,['wings','wing','wings list'])||'A/B';let roomsPerWingFloor=numField(pick(o,['rooms per wing per floor','rooms/wing/floor','rooms per wing','roomsperwingperfloor']),0);let bedsPerRoom=numField(pick(o,['beds per room','beds/room','bed spaces per room','bedsperroom']),0);let totalCapacity=numField(pick(o,['total bed spaces','total beds','total capacity','capacity','authorized bed spaces']),0);let unavailableBeds=numField(pick(o,['unavailable bed spaces','offline beds','hold beds','unavailable beds']),0);let unit=pick(o,['primary unit','primary use','unit','unit name']);let rules=pick(o,['sex/rank notes','rules','housing rules','rank sex notes']);let notes=pick(o,['notes','remarks']);if(!totalCapacity&&floors&&roomsPerWingFloor&&bedsPerRoom)totalCapacity=floors*wingList(wings).length*roomsPerWingFloor*bedsPerRoom;return {id:uid(),building,camp,floors,wings,roomsPerWingFloor,bedsPerRoom,totalCapacity,unavailableBeds,unit,rules,notes,status:'Active'}}).filter(x=>x.building)}
+function upsertBuildingSetup(r,replaceRooms=true){state.buildings=state.buildings||[];state.rooms=state.rooms||[];let b=String(r.building||'').trim();if(!b)return false;let idx=state.buildings.findIndex(x=>String(x.building||'').trim()===b);let rec={id:r.id||uid(),building:b,camp:r.camp||'',floors:String(r.floors||''),wings:r.wings||'',roomsPerWingFloor:String(r.roomsPerWingFloor||''),bedsPerRoom:String(r.bedsPerRoom||''),totalCapacity:String(r.totalCapacity||''),unavailableBeds:String(r.unavailableBeds||r.offlineBeds||0),unit:r.unit||'',rules:r.rules||'',notes:r.notes||'',status:r.status||'Active'};if(idx>=0)state.buildings[idx]={...state.buildings[idx],...rec};else state.buildings.unshift(rec);if(replaceRooms)generateRoomsForBuilding(rec,true);return true}
+function generateRoomsForBuilding(r,replace=true){let b=String(r.building||'').trim();if(!b)return 0;let floors=numField(r.floors,0), rpwf=numField(r.roomsPerWingFloor,0), bpr=numField(r.bedsPerRoom,0), wings=wingList(r.wings);if(!floors||!rpwf||!bpr)return 0;if(replace)state.rooms=(state.rooms||[]).filter(x=>String(x.building||'').trim()!==b);let made=0;for(let f=1;f<=floors;f++){for(let w of wings){for(let n=1;n<=rpwf;n++){let room=`${f}${w}${String(n).padStart(2,'0')}`;state.rooms.push({id:uid(),building:b,room,capacity:String(bpr),floor:String(f),wing:w,sexRule:'Any',rankRule:'Any',section:'',notes:'Generated from Building Setup'});made++}}}return made}
+function buildingSetupView(){let buildings=(state.buildings||[]).map(b=>String(b.building||'').trim()).filter(Boolean);return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>Building Setup</h2><p class="muted">Create buildings one at a time or import a building CSV. This creates the building capacity record and generates the room/bed map.</p></div><div class="actions"><span class="chip">Capacity + Rooms</span><span class="chip warn">Use Archive for real history</span></div></div><div class="formgrid"><div class="field"><label>Building</label><input id="bs_building" placeholder="FOSTER-5901"></div><div class="field"><label>Camp</label><input id="bs_camp" placeholder="Camp Foster"></div><div class="field"><label>Floors</label><input id="bs_floors" type="number" min="1" value="4"></div><div class="field"><label>Wings</label><input id="bs_wings" value="A/B" placeholder="A/B or A,B"></div><div class="field"><label>Rooms per wing per floor</label><input id="bs_rooms" type="number" min="1" value="6"></div><div class="field"><label>Beds per room</label><input id="bs_beds" type="number" min="1" value="2"></div><div class="field"><label>Unavailable bed spaces</label><input id="bs_offline" type="number" min="0" value="0"></div><div class="field"><label>Primary unit</label><input id="bs_unit" placeholder="Unit / BN / Company"></div><div class="field wide"><label>Assignment rules summary</label><input id="bs_rules" placeholder="Male only / Non-NCO / section integrity medium"></div><div class="field full"><label>Notes</label><textarea id="bs_notes" placeholder="Local restrictions, wing use, maintenance holds, special room numbering notes."></textarea></div></div><div class="actions"><button id="saveBuildingSetup" class="btn primary">Create / update building + rooms</button><button id="clearBuildingSetup" class="btn">Clear fields</button></div></div><div class="card col-12"><h3>Import Building Setup CSV</h3><p class="muted small">CSV columns: Building, Camp, Floors, Wings, Rooms Per Wing Per Floor, Beds Per Room, Unavailable Bed Spaces, Primary Unit, Sex/Rank Notes, Notes. The mock capacity file also works.</p><div class="formgrid"><div class="field full"><label>Upload building CSV</label><input id="buildingFile" type="file" accept=".csv,.txt"></div><div class="field full"><label>Or paste CSV text</label><textarea id="buildingPaste" placeholder="Building,Camp,Floors,Wings,Rooms Per Wing Per Floor,Beds Per Room,Unavailable Bed Spaces,Primary Unit,Sex/Rank Notes,Notes"></textarea></div></div><div class="actions"><button id="parseBuildings" class="btn primary">Preview buildings</button><button id="commitBuildings" class="btn good">Import buildings + generate rooms</button><button id="clearBuildingPreview" class="btn">Clear preview</button></div><div id="buildingPreview" style="margin-top:12px"></div></div><div class="card col-12"><h3>Delete Building Package</h3><p class="muted">Use this for test/bad setup. It removes the building capacity record and generated room map records. It does not delete Marines, work orders, inventory, or history.</p><div class="formgrid"><div class="field wide"><label>Building</label><select id="bs_deleteSelect"><option value="">Select building</option>${buildings.map(b=>`<option>${esc(b)}</option>`).join('')}</select></div><div class="field"><label>Action</label><button id="deleteBuildingPackage" class="btn danger" type="button">Delete package</button></div></div></div><div class="card col-12"><div class="section-title"><h2>Building Records</h2><span class="pill">${(state.buildings||[]).length} records</span></div>${buildingCapacityRecordCards()}</div><div class="card col-12"><h3>Generated Room / Bed Map</h3>${table(state.rooms,['building','floor','wing','room','capacity','sexRule','rankRule','section','notes'])}</div></div>`}
+
+function buildingCapacityRecordCards(){let rows=state.buildings||[];if(!rows.length)return '<p class="muted">No building capacity records yet.</p>';return `<div class="tablewrap"><table><thead><tr><th>Building</th><th>Camp</th><th>Total</th><th>Offline</th><th>Unit</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead><tbody>${rows.map((r,i)=>{let st=r.status||'Active';let archived=/archived|inactive/i.test(st);return `<tr><td>${esc(r.building)}</td><td>${esc(r.camp)}</td><td>${esc(r.totalCapacity)}</td><td>${esc(r.unavailableBeds)}</td><td>${esc(r.unit)}</td><td><span class="pill ${archived?'warn':''}">${esc(st)}</span></td><td>${esc(r.notes)}</td><td><div class="actions"><button class="btn" data-edit-building="${i}">Edit</button>${archived?`<button class="btn good" data-restore-building="${i}">Restore</button>`:`<button class="btn warn" data-archive-building="${i}">Archive</button>`}<button class="btn danger" data-delete-building="${i}">Delete</button></div></td></tr>`}).join('')}</tbody></table></div>`}
+
+function buildingCapacitySummary(list){
+  let selected=list&&list.length?list:buildingList();
+  let archived=archivedBuildingSet();
+  selected=selected.filter(b=>!archived.has(String(b).trim()));
+  let byB={};
+  selected.forEach(b=>byB[b]={building:b,total:0,unavailable:0,roomMapped:0,occupied:0,assigned:0,available:0,vacant:0,formula:''});
+  (state.buildings||[]).filter(b=>!archived.has(String(b.building||'').trim())).forEach(b=>{
+    let k=String(b.building||'').trim(); if(!k||!byB[k])return;
+    byB[k].total+=Number(b.totalCapacity||b.capacity||0);
+    byB[k].unavailable+=Number(b.unavailableBeds||b.offlineBeds||0);
   });
-}
-async function requirePinForExport(label="export data") {
-  if (!isPinConfigured()) return true;
-  const ok = await pinModal(`Enter your PIN to ${label}.`, "Export Protection");
-  if (!ok) alert("Export cancelled. PIN verification is required.");
-  return ok;
-}
-function setupAutoLockActivityWatch() {
-  ["click", "keydown", "touchstart", "mousemove", "scroll"].forEach(evt => {
-    window.addEventListener(evt, () => {
-      if (isUnlocked) resetAutoLockTimer();
-    }, {passive:true});
+  (state.rooms||[]).forEach(r=>{
+    let k=String(r.building||'').trim(); if(!k||!byB[k])return;
+    let cap=Number(r.capacity||0); byB[k].roomMapped+=cap;
+    let holdText=((r.status||'')+' '+(r.notes||'')+' '+(r.holdReason||'')).toLowerCase();
+    if(/hold|offline|unavailable|maintenance|cleaning/.test(holdText)) byB[k].unavailable+=cap||1;
   });
-}
-function stripHTML(v) {
-  return String(v || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-}
-function setView(view) {
-  currentView = view;
-  qsa(".nav").forEach(b => b.classList.toggle("active", b.dataset.view === view));
-  searchInput.value = "";
-  render();
-}
-qsa(".nav").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
-qs("#clearSearch").addEventListener("click", () => { searchInput.value = ""; render(); });
-searchInput.addEventListener("input", () => render());
-
-function render() {
-  const query = searchInput.value.trim().toLowerCase();
-  if (query) return renderSearch(query);
-  if (currentView === "dashboard") return renderDashboard();
-  if (currentView === "quick") return renderQuick();
-  if (currentView === "binder") return renderBinderList();
-  if (currentView === "checklists") return renderChecklists();
-  if (currentView === "issues") return renderIssues();
-  if (currentView === "directory") return renderDirectory();
-  if (currentView === "brief") return renderBrief();
-  if (currentView === "refs") return renderReferences();
-  if (currentView === "settings") return renderSettings();
-}
-
-function renderDashboard() {
-  const open = state.issues.filter(i => !isIssueClosed(i)).length;
-  const urgent = state.issues.filter(i => ["Emergency","Urgent"].includes(i.priority) && !isIssueClosed(i)).length;
-  app.innerHTML = `
-    <div class="grid two">
-      <div class="card">
-        <div class="kicker">Operating Principle</div>
-        <div class="big">Capture. Route. Track. Verify. Analyze.</div>
-        <p>This app is your personal electronic binder. It supports your situational awareness and preparation. It does not replace official Marine Corps, ISN, government, or local SOP processes.</p>
-        <div class="pillrow">
-          ${["typhoon","trash","mold","HVAC","power","water","RACI","commander"].map(x => `<span class="pill" data-search="${x}">${x}</span>`).join("")}
-        </div>
-      </div>
-      <div class="card">
-        <div class="kicker">Full Data Backup</div>
-        <div class="big">One button backup</div>
-        <p class="muted">Downloads one JSON file with tracker items, checklists, POCs, buildings, and settings. Reminder is set for every ${escapeHTML(state.settings.backupReminderHours || 2)} hours while the app is open.</p>
-        <div class="toolbar">
-          <button class="good" onclick="exportFullBackup()">Back Up Everything</button>
-          <button class="ghost" onclick="setView('settings')">Restore / Settings</button>
-        </div>
-      </div>
-      <div class="card">
-        <div class="kicker">Local No-PII Tracker</div>
-        <div class="big">${open} open / ${urgent} urgent</div>
-        <p class="muted">Track only non-PII personal follow-up data: building, general location, official request number, issue category, status, and next action.</p>
-        <button onclick="setView('issues')">Open Tracker</button>
-      </div>
-    </div>
-    <div class="grid three" style="margin-top:16px">
-      <div class="card">
-        <h2>Quick Cards</h2>
-        <p>Use when something is urgent, safety-related, or command-sensitive.</p>
-        <button onclick="setView('quick')">Open Quick Cards</button>
-      </div>
-      <div class="card">
-        <h2>Commander Brief</h2>
-        <p>Generate a simple update for your ISN chain or commander-level visibility.</p>
-        <button onclick="setView('brief')">Build Brief</button>
-      </div>
-      <div class="card">
-        <h2>References</h2>
-        <p>Fast access to MCOs, MARADMINs, MCICOM UH, QSRMax, safety, security, environmental, and typhoon references.</p>
-        <button onclick="setView('refs')">Open References</button>
-      </div>
-      <div class="card">
-        <h2>POCs & Buildings</h2>
-        <p>Maintain your local ISN chain, command chain, duty phones, and building master list.</p>
-        <button onclick="setView('directory')">Open Directory</button>
-      </div>
-    </div>
-  `;
-  qsa(".pill").forEach(p => p.addEventListener("click", () => { searchInput.value = p.dataset.search; render(); }));
-}
-
-function renderSearch(query) {
-  const results = [];
-  for (const c of QUICK_CARDS) {
-    const blob = [c.title, c.level, ...(c.do||[]), ...(c.notify||[]), ...(c.dont||[])].join(" ").toLowerCase();
-    if (blob.includes(query)) results.push({type:"Quick Card", title:c.title, html:quickCardHTML(c)});
-  }
-  for (const s of BINDER_SECTIONS) {
-    const blob = (s.title + " " + stripHTML(s.html)).toLowerCase();
-    if (blob.includes(query)) results.push({type:"Binder", title:s.title, html:`<div class="detail">${s.html}</div>`});
-  }
-  for (const r of REFERENCES) {
-    const blob = (r.title + " " + r.covers).toLowerCase();
-    if (blob.includes(query)) results.push({type:"Reference", title:r.title, html:refHTML(r)});
-  }
-  for (const p of (state.pocs || [])) {
-    const blob = [p.chain, p.role, p.name, p.organization, p.location, p.email, p.phone, p.dutyPhone, p.notes].join(" ").toLowerCase();
-    if (blob.includes(query)) results.push({type:"POC", title:`${p.chain || "POC"} - ${p.role || "Role"}`, html:`<div class="detail"><p><b>Name:</b> ${escapeHTML(p.name || "Not specified")}</p><p><b>Organization:</b> ${escapeHTML(p.organization || "Not specified")}</p><p><b>Location:</b> ${escapeHTML(p.location || "Not specified")}</p><p><b>Email:</b> ${escapeHTML(p.email || "Not specified")}</p><p><b>Phone:</b> ${escapeHTML(p.phone || "Not specified")}</p><p><b>Duty phone:</b> ${escapeHTML(p.dutyPhone || "Not specified")}</p></div>`});
-  }
-  for (const b of (state.buildings || [])) {
-    const blob = [b.number, b.camp, b.unit, b.location, b.grid, b.floors, b.rooms, b.pocs, b.notes].join(" ").toLowerCase();
-    if (blob.includes(query)) results.push({type:"Building", title:`Bldg ${b.number || "Not specified"}`, html:`<div class="detail"><p><b>Camp/base:</b> ${escapeHTML(b.camp || "Not specified")}</p><p><b>Unit:</b> ${escapeHTML(b.unit || "Not specified")}</p><p><b>Location:</b> ${escapeHTML(b.location || "Not specified")}</p><p><b>Grid/map:</b> ${escapeHTML(b.grid || "Not specified")}</p><p><b>Floors/rooms:</b> ${escapeHTML(b.floors || "?")} / ${escapeHTML(b.rooms || "?")}</p></div>`});
-  }
-  app.innerHTML = `
-    <div class="card">
-      <div class="kicker">Search Results</div>
-      <div class="big">${results.length} result${results.length === 1 ? "" : "s"} for “${escapeHTML(query)}”</div>
-      <p class="muted">Search scans quick cards, binder content, checklists, and references.</p>
-    </div>
-    <div class="grid" style="margin-top:16px">
-      ${results.length ? results.map(r => `<div class="card"><span class="badge">${escapeHTML(r.type)}</span><h2>${escapeHTML(r.title)}</h2>${r.html}</div>`).join("") : `<div class="card"><p>No matches. Try a broader term like <b>water</b>, <b>power</b>, <b>safety</b>, <b>commander</b>, or <b>work order</b>.</p></div>`}
-    </div>
-  `;
-}
-
-function quickCardHTML(c) {
-  return `
-    <p><span class="badge warn">${escapeHTML(c.level)}</span></p>
-    <h3>Do</h3><ul>${c.do.map(x => `<li>${escapeHTML(x)}</li>`).join("")}</ul>
-    <h3>Notify</h3><ul>${c.notify.map(x => `<li>${escapeHTML(x)}</li>`).join("")}</ul>
-    <h3>Do not</h3><ul>${c.dont.map(x => `<li>${escapeHTML(x)}</li>`).join("")}</ul>
-  `;
-}
-function renderQuick() {
-  app.innerHTML = `
-    <div class="card">
-      <div class="kicker">Quick Reaction Cards</div>
-      <div class="big">Title-only until you need the playbook.</div>
-      <p class="muted">Cards are collapsed to save space. Expand the issue you need, then execute life/safety, notification, documentation, and official-system steps.</p>
-      <div class="toolbar"><button class="ghost" id="expandQuick">Expand all</button><button class="ghost" id="collapseQuick">Collapse all</button></div>
-    </div>
-    <div class="grid two" style="margin-top:16px">
-      ${QUICK_CARDS.map(c => `
-        <details class="quick-card" data-quick-id="${escapeHTML(c.id)}">
-          <summary><span><b>${escapeHTML(c.title)}</b><br><span class="muted">${escapeHTML(c.level)}</span></span></summary>
-          <div class="quick-card-body">${quickCardHTML(c)}</div>
-        </details>`).join("")}
-    </div>
-  `;
-  qs("#expandQuick").addEventListener("click", () => qsa("details.quick-card").forEach(d => d.open = true));
-  qs("#collapseQuick").addEventListener("click", () => qsa("details.quick-card").forEach(d => d.open = false));
-}
-
-function renderBinderList() {
-  app.innerHTML = `
-    <div class="grid two">
-      <div class="card">
-        <div class="kicker">Binder Tabs</div>
-        <div class="big">${BINDER_SECTIONS.length} sections</div>
-        <p class="muted">Open a section, search across all tabs, or generate a full printable/exportable e-binder copy.</p>
-        <div class="toolbar"><button onclick="renderFullBinderPrint()">Print / Save Full E-Binder</button><button class="ghost" onclick="exportFullBinderTxt()">Export Full E-Binder TXT</button></div>
-      </div>
-      <div class="card">
-        <h2>Best first reads</h2>
-        <ul>
-          <li>Quick Reaction Cards</li>
-          <li>Role, Authority, and Boundaries</li>
-          <li>RACI / Ownership Matrix</li>
-          <li>Escalation Triggers and Timelines</li>
-          <li>Commander / ISN Brief Template</li>
-        </ul>
-      </div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <div class="section-list">
-        ${BINDER_SECTIONS.map((s, idx) => `<div class="section-link" data-section="${idx}"><span>${escapeHTML(s.title)}</span><span class="badge">Open</span></div>`).join("")}
-      </div>
-    </div>
-  `;
-  qsa(".section-link").forEach(el => el.addEventListener("click", () => renderSection(Number(el.dataset.section))));
-}
-function renderSection(idx) {
-  const s = BINDER_SECTIONS[idx];
-  app.innerHTML = `
-    <div class="toolbar">
-      <button class="ghost" onclick="renderBinderList()">← Back to tabs</button>
-      <button class="ghost" onclick="window.print()">Print</button>
-    </div>
-    <div class="card detail">
-      <h1>${escapeHTML(s.title)}</h1>
-      ${s.html}
-    </div>
-  `;
-}
-
-function checklistKey(id, idx){ return `${id}.${idx}`; }
-function renderChecklists() {
-  app.innerHTML = `
-    <div class="card">
-      <div class="kicker">Interactive Checklists</div>
-      <div class="big">Daily discipline beats emergency improvisation.</div>
-      <p class="muted">Checklist progress saves only on this device/browser.</p>
-      <div class="toolbar"><button class="ghost" id="resetChecks">Reset all checklist marks</button></div>
-    </div>
-    <div class="grid two" style="margin-top:16px">
-      ${DEFAULT_CHECKLISTS.map(cl => {
-        const completed = cl.items.filter((_, idx) => !!state.checklist[checklistKey(cl.id, idx)]).length;
-        return `
-        <div class="card checklist-card">
-          <div class="checklist-header">
-            <div>
-              <h2>${escapeHTML(cl.title)}</h2>
-              <p class="muted">${completed}/${cl.items.length} complete</p>
-            </div>
-            <button class="ghost small" data-clear-checklist="${escapeHTML(cl.id)}">Clear this checklist</button>
-          </div>
-          ${cl.items.map((item, idx) => {
-            const key = checklistKey(cl.id, idx);
-            const checked = !!state.checklist[key];
-            return `<div class="check-item ${checked ? "done" : ""}">
-              <input type="checkbox" id="${key}" data-key="${key}" ${checked ? "checked" : ""}>
-              <label for="${key}">${escapeHTML(item)}</label>
-            </div>`;
-          }).join("")}
-        </div>
-      `}).join("")}
-    </div>
-  `;
-  qsa("input[type=checkbox][data-key]").forEach(cb => cb.addEventListener("change", () => {
-    state.checklist[cb.dataset.key] = cb.checked;
-    saveState();
-    renderChecklists();
-  }));
-  qsa("button[data-clear-checklist]").forEach(btn => btn.addEventListener("click", () => {
-    const id = btn.dataset.clearChecklist;
-    const cl = DEFAULT_CHECKLISTS.find(x => x.id === id);
-    const title = cl ? cl.title : "this checklist";
-    if(confirm(`Clear marks for ${title} only?`)) {
-      for (const key of Object.keys(state.checklist)) {
-        if (key.startsWith(`${id}.`)) delete state.checklist[key];
-      }
-      saveState();
-      renderChecklists();
-    }
-  }));
-  qs("#resetChecks").addEventListener("click", () => {
-    if(confirm("Reset all checklist marks on this device?")) {
-      state.checklist = {};
-      saveState();
-      renderChecklists();
-    }
+  let active=currentAssignments().filter(a=>inBuildings(a,selected));
+  let seen=new Set();
+  active.forEach(a=>{
+    let k=String(a.building||'').trim(); if(!byB[k])return;
+    let id=String(a.edipi||'').trim() || `${k}|${a.room||''}|${a.bed||''}|${a.last||''}|${a.first||''}`;
+    if(seen.has(id))return; seen.add(id); byB[k].occupied++; byB[k].assigned++;
   });
+  Object.values(byB).forEach(x=>{
+    let total=Number(x.total||0) || Number(x.roomMapped||0);
+    let unavailable=Math.min(total, Number(x.unavailable||0));
+    x.total=total; x.unavailable=unavailable;
+    x.available=Math.max(0,total-unavailable-Number(x.occupied||0));
+    x.vacant=x.available;
+    x.formula=`${total} total - ${unavailable} unavailable - ${x.occupied} occupied = ${x.available} available`;
+  });
+  return Object.values(byB);
 }
+function totalVacantBeds(list){return buildingCapacitySummary(list).reduce((a,x)=>a+Number(x.available||x.vacant||0),0)}
+function buildingCapacityView(){let rows=buildingCapacitySummary();let archived=(state.buildings||[]).filter(b=>/archived|inactive/i.test(String(b.status||''))).length;return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>Building Capacity</h2><p class="muted">Review capacity records. Use Building Setup to create buildings, floors, wings, rooms, and bed spaces in one workflow.</p></div><div class="actions"><span class="chip">Feeds Dashboard + Command Brief</span><span class="chip warn">${archived} archived</span></div></div><div class="formgrid"><div class="field"><label>Building</label><input id="bc_building" placeholder="Example: FOSTER-5901"></div><div class="field"><label>Camp</label><input id="bc_camp" placeholder="Camp Foster / Courtney / Hansen"></div><div class="field"><label>Total bed spaces</label><input id="bc_total" type="number" min="0" placeholder="Example: 96"></div><div class="field"><label>Unavailable bed spaces</label><input id="bc_offline" type="number" min="0" value="0"></div><div class="field"><label>Primary unit</label><input id="bc_unit" placeholder="Unit / BN / Company"></div><div class="field"><label>Sex/rank notes</label><input id="bc_rules" placeholder="Female wing, NCO floor, etc."></div><div class="field full"><label>Notes</label><textarea id="bc_notes" placeholder="Wing/floor constraints, maintenance hold, section integrity, command restrictions."></textarea></div></div><div class="actions"><button id="addBuildingCap" class="btn primary">Save building capacity</button><button id="clearBuildingCapForm" class="btn">Clear fields</button></div><div class="notice warn" style="margin-top:10px"><b>Archive vs Delete:</b> Archive hides a building from active dashboards, vacancy counts, room proposals, and command brief building selector while preserving history. Delete removes only the building capacity record.</div></div><div class="card col-12"><div class="section-title"><h2>Active Building Capacity Summary</h2><span class="pill">${rows.length} active buildings</span></div>${table(rows,['building','total','unavailable','occupied','available','formula'])}</div><div class="card col-12"><h3>Capacity Records</h3>${buildingCapacityRecordCards()}</div></div>`}
 
-function todayISO(){ return new Date().toISOString().slice(0,10); }
+function roomMap(){return `<div class="grid"><div class="card col-12"><h2>Room / Bed Map</h2><div class="formgrid"><div class="field"><label>Building</label><input id="rm_building"></div><div class="field"><label>Room</label><input id="rm_room"></div><div class="field"><label>Capacity</label><input id="rm_capacity" type="number" min="1"></div><div class="field"><label>Floor</label><input id="rm_floor"></div><div class="field"><label>Wing</label><input id="rm_wing"></div><div class="field"><label>Sex rule</label><select id="rm_sex"><option>Any</option><option>Male only</option><option>Female only</option></select></div><div class="field"><label>Rank rule</label><select id="rm_rank"><option>Any</option><option>Non-NCO</option><option>NCO</option><option>SNCO</option><option>Officer/Warrant</option></select></div><div class="field"><label>Section target</label><input id="rm_section"></div><div class="field wide"><label>Notes</label><input id="rm_notes"></div></div><button id="addRoom" class="btn primary">Add room / bed space</button></div><div class="card col-12">${liveTable('rooms',state.rooms,['building','room','capacity','floor','wing','sexRule','rankRule','section','notes'],['building','floor','wing','sexRule','rankRule'],[['building','Building/room'],['section','Section']],['building','room','floor','wing','sexRule','rankRule','section','notes'])}</div></div>`}
+function assignmentView(){return `<div class="grid"><div class="card col-12"><h2>Check-In / Room Proposal</h2><div class="formgrid"><div class="field"><label>Select Marine from roster</label><select id="as_marine"><option value="">Manual / not selected</option>${state.marines.map((m,i)=>`<option value="${i}">${esc(m.rank)} ${esc(m.last)}, ${esc(m.first)} (${esc(m.edipi)}) ${m.building||m.room?`— Bldg ${esc(m.building)} Rm ${esc(m.room)}`:''}</option>`).join('')}</select></div><div class="field"><label>EDIPI</label><input id="as_edipi"></div><div class="field"><label>Last</label><input id="as_last"></div><div class="field"><label>First</label><input id="as_first"></div><div class="field"><label>Rank</label><input id="as_rank"></div><div class="field"><label>Rank group</label><select id="as_rankGroup"><option></option><option>Non-NCO</option><option>NCO</option><option>SNCO</option><option>Officer/Warrant</option></select></div><div class="field"><label>Sex</label><select id="as_sex"><option></option><option>Male</option><option>Female</option></select></div><div class="field"><label>Section</label><input id="as_section"></div><div class="field"><label>Building</label><input id="as_building"></div><div class="field"><label>Room</label><input id="as_room"></div><div class="field"><label>Bed</label><input id="as_bed"></div><div class="field"><label>Status</label><select id="as_status"><option>Assigned</option><option>Pending check-in</option><option>Vacated</option><option>Temporary</option></select></div></div><div class="actions"><button id="fillMarine" class="btn">Fill from roster</button><button id="proposeRoom" class="btn warn">Propose room</button><button id="saveAssignment" class="btn primary">Save assignment</button></div><div id="proposalBox" style="margin-top:12px">${proposalText()}</div></div><div class="card col-12"><h3>Current Assignments</h3>${liveTable('assignments',currentAssignments(),['edipi','rank','last','first','sex','rankGroup','section','building','room','bed','status'],['status','building','sex','rankGroup','section'],[['building','Building/room'],['rank','Rank/pay grade'],['section','Section']],['edipi','last','first','rank','building','room','bed','sex','section','status'])}</div></div>`}
+function reassignmentView(){let rows=currentAssignments();return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>Reassign Marine</h2><p class="muted">Move a Marine to a new building/room/bed and keep a local move history.</p></div><span class="chip warn">Sensitive</span></div><div class="formgrid"><div class="field wide"><label>Select assigned Marine</label><select id="re_marine"><option value="">Select Marine</option>${rows.map((m,i)=>`<option value="${i}">${esc(m.rank)} ${esc(m.last)}, ${esc(m.first)} (${esc(m.edipi)}) — Bldg ${esc(m.building)} Rm ${esc(m.room)} Bed ${esc(m.bed)}</option>`).join('')}</select></div><div class="field"><label>New building</label><input id="re_building"></div><div class="field"><label>New room</label><input id="re_room"></div><div class="field"><label>New bed</label><input id="re_bed"></div><div class="field"><label>Reason</label><select id="re_reason"><option>Command-directed move</option><option>Rank segregation</option><option>Sex separation</option><option>Section integrity</option><option>Maintenance hold</option><option>Room turnover</option><option>Resident request</option><option>Other</option></select></div><div class="field wide"><label>Notes</label><input id="re_notes" placeholder="Minimum necessary. No medical/disciplinary details."></div></div><div class="actions"><button id="loadReassign" class="btn">Load current room</button><button id="proposeReassign" class="btn warn">Propose new room</button><button id="saveReassign" class="btn primary">Save reassignment</button></div><div id="reProposalBox" style="margin-top:12px"></div></div><div class="card col-12"><h3>Assignment / Reassignment History</h3>${table(state.assignmentHistory||[],['date','edipi','rank','last','first','fromBuilding','fromRoom','fromBed','toBuilding','toRoom','toBed','reason','notes'])}</div></div>`}
+let proposal=null;function proposalText(){return proposal?`<div class="notice"><b>Proposed room:</b> Bldg ${esc(proposal.building)} Room ${esc(proposal.room)} — ${esc(proposal.reason)}</div>`:'<p class="muted">No proposal yet.</p>'}
+function priorityView(){return `<div class="card"><h2>Housing Priorities</h2><p>Room proposal order is currently: <b>sex separation</b>, then <b>rank grouping</b>, then <b>section integrity</b>. Long-term this can become configurable.</p><div class="notice">Minimum controls: female Marines require separate space; rank segregation gives commanders NCO/non-NCO visibility; section integrity is useful but harder when space is constrained.</div></div>`}
+function propose(m){let candidates=state.rooms.slice(); let occupied=(currentAssignments()).reduce((a,x)=>{let k=(x.building||'')+'|'+(x.room||'');a[k]=(a[k]||0)+1;return a},{}); candidates=candidates.filter(r=>(Number(r.capacity)||0)>(occupied[(r.building||'')+'|'+(r.room||'')]||0)); if(m.sex)candidates=candidates.filter(r=>r.sexRule==='Any'||r.sexRule.toLowerCase().startsWith(m.sex.toLowerCase())); if(m.rankGroup)candidates.sort((a,b)=>(b.rankRule===m.rankGroup)-(a.rankRule===m.rankGroup)); if(m.section)candidates.sort((a,b)=>(b.section===m.section)-(a.section===m.section)); return candidates[0]?{...candidates[0],reason:'Best available match using sex, rank group, and section priority.'}:null}
 
-function issueTitle(i) {
-  const building = i.building ? `Bldg ${i.building}` : "Building not specified";
-  const category = i.category || "Issue";
-  const location = i.location ? ` - ${i.location}` : "";
-  return `${building} - ${category}${location}`;
-}
+function workorders(){let edit=(woEditIndex!==null&&(state.workOrders||[])[woEditIndex])?(state.workOrders||[])[woEditIndex]:{};let editing=!!(woEditIndex!==null&&(state.workOrders||[])[woEditIndex]);let cats=['HVAC','Plumbing','Electrical','Locks/Security','Laundry','Trash/Sanitation','Furniture','Pest Control','Mold/Moisture','Other'];let stats=['Open','Urgent','Aged 14+','Waiting access','Pending vendor','Parts ordered','Closed'];return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>Work Orders</h2><p class="muted">Add, edit, update, close, delete, or import work orders in bulk.</p></div><div class="actions"><span class="chip">${state.workOrders.length} records</span>${editing?'<span class="chip warn">Editing record</span>':'<span class="chip">Batch import</span>'}</div></div><div class="formgrid"><div class="field"><label>Date opened / reported</label><input id="wo_date" type="date" value="${esc(edit.date||today())}"></div><div class="field"><label>Building</label><select id="wo_bldg">${buildingOptions(edit.building||'')}</select></div><div class="field"><label>Room / Area</label><input id="wo_area" value="${esc(edit.area||'')}"></div><div class="field"><label>Official WO #</label><input id="wo_num" value="${esc(edit.number||'')}"></div><div class="field"><label>Category</label><select id="wo_cat">${cats.map(c=>`<option ${String(edit.category||'')===c?'selected':''}>${c}</option>`).join('')}</select></div><div class="field"><label>Status</label><select id="wo_status">${stats.map(s=>`<option ${String(edit.status||'')===s?'selected':''}>${s}</option>`).join('')}</select></div><div class="field wide"><label>Next action</label><input id="wo_next" value="${esc(edit.next||'')}"></div><div class="field wide"><label>Notes / update</label><input id="wo_notes" value="${esc(edit.notes||'')}"></div></div><div class="actions"><button id="addWO" class="btn primary">${editing?'Save Work Order Update':'Add Work Order'}</button>${editing?'<button id="cancelWOEdit" class="btn">Cancel Edit</button>':''}</div></div><div class="card col-12"><h3>Mass Import Work Orders</h3><p class="muted small">CSV columns: Date, Building, Room / Area, Official WO #, Category, Status, Next Action.</p><div class="formgrid"><div class="field full"><label>Upload work order CSV</label><input id="woFile" type="file" accept=".csv,.txt"></div><div class="field full"><label>Or paste CSV text</label><textarea id="woPaste" placeholder="Date,Building,Room / Area,Official WO #,Category,Status,Next Action"></textarea></div></div><div class="actions"><button id="parseWO" class="btn primary">Preview work orders</button><button id="commitWO" class="btn good">Import filtered preview into work orders</button><button id="clearWOPreview" class="btn">Clear preview</button><button id="downloadWOTemplate" class="btn">Download WO CSV template</button></div><div id="woPreview" style="margin-top:12px"></div></div><div class="card col-12"><h3>Work Order Log</h3>${workOrderTable()}</div></div>`}
 
-function cleanLine(v, fallback="Not specified") {
-  const text = String(v ?? "").replace(/\s+/g, " ").trim();
-  return text || fallback;
-}
 
-function issueReportText(i) {
-  return `Building Manager Issue Update
-
-Issue: ${issueTitle(i)}
-Date reported/observed: ${cleanLine(i.reportedDate || (i.created || "").slice(0,10))}
-Official system: ${cleanLine(i.officialSystem || state.settings?.officialSystem || "QSRMax/USMCMax")}
-Official request / WO #: ${cleanLine(i.wo)}
-
-Priority: ${cleanLine(i.priority)}
-Urgency trigger: ${cleanLine(i.trigger)}
-Category: ${cleanLine(i.category)}
-Location type: ${cleanLine(i.locationType)}
-Building: ${cleanLine(i.building)}
-General location: ${cleanLine(i.location)}
-Issue source: ${cleanLine(i.source)}
-Owner / next agency: ${cleanLine(i.owner)}
-Status: ${cleanLine(i.status)}
-Age / resolution: ${issueAgeText(i)}
-Resolved/closed date: ${cleanLine(itemClosedDate(i))}
-Access needed: ${cleanLine(i.accessNeeded)}
-Recurring issue: ${cleanLine(i.recurring)}
-Closure verified: ${cleanLine(i.verified)}
-Follow-up date: ${cleanLine(i.due)}
-
-Next action:
-${cleanLine(i.next, "None entered")}
-
-Notes, no PII:
-${cleanLine(i.notes, "None entered")}
-
-Privacy note: This update is intentionally limited to non-PII facility/work-order information. Official reporting remains through the approved maintenance process.`;
-}
-
-function weeklySnapshotText() {
-  const issues = state.issues || [];
-  const open = issues.filter(i => !isIssueClosed(i));
-  const closed = issues.filter(i => isIssueClosed(i));
-  const stats = workOrderStats();
-  const urgent = open.filter(i => ["Emergency","Urgent"].includes(i.priority));
-  const byCategory = countBy(open, "category");
-  const byBuilding = countBy(open, "building");
-  const aging = open.filter(i => daysOld(i.reportedDate || i.created) >= 14);
-  const lines = open.slice(0, 25).map((i, idx) => `${idx+1}. ${issueTitle(i)} | ${cleanLine(i.priority)} | ${cleanLine(i.status)} | WO: ${cleanLine(i.wo)} | Next: ${cleanLine(i.next, "None entered")} | Follow-up: ${cleanLine(i.due)}`);
-  return `Building Manager Weekly Snapshot
-Date: ${todayISO()}
-Official system: ${state.settings?.officialSystem || "QSRMax/USMCMax"}
+const opsSets={
+ morning:['Review new/overnight QSRMax or official maintenance requests','Identify urgent habitability, safety, security, water, power, HVAC, or lock issues','Review aged work orders: 14+ and 30+ days','Check pending check-ins, check-outs, room moves, and maintenance holds','Check CCIR triggers or incident reports from overnight','Check exterior police call, trash, recycling, laundry, entrances, stairwells, and common areas','Confirm today’s contractor/vendor access needs','Set today’s top 3 priorities and command notifications'],
+ closeout:['Update every open issue touched today with current status and next action','Confirm urgent or commander-visible issues were routed before departure','Verify tomorrow’s contractor/access requirements','Update check-in, check-out, room turnover, and occupancy changes','Update inventory discrepancies and missing/damaged furniture actions','Record command/unit/ISN notifications made today','Identify tomorrow’s top 3 priorities','Save backup or export handoff if needed'],
+ ccri:['CCRI: confirm command inspection requirements loaded','CCRI: map requirements to buildings, rooms, systems, and owners','CCRI: collect deficiencies and supporting notes/photos if authorized','CCRI: track corrective actions and suspense dates','CCRI: prepare commander/ISN brief'],
+ insp30:['30-day: confirm building and room baseline is complete','30-day: review aged work orders and quick wins','30-day: review room inventory and missing/damaged furniture','30-day: review trash/recycling/police-call recurring issues','30-day: identify command support needed'],
+ insp60:['60-day: identify recurring issue categories by building','60-day: review average closure time and aged issue trend','60-day: review contractor/service bottlenecks','60-day: review inventory loss/damage trend','60-day: recommend process corrections'],
+ insp90:['90-day: review overall building health and readiness risk','90-day: identify long-term maintenance and habitability concerns','90-day: review occupancy/accountability and inventory control','90-day: identify leadership decisions required','90-day: recommend SOP changes and next-quarter priorities']
+};
+function ops(){let m=opsMetrics();return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>Daily Ops</h2><p class="muted">Morning picture. Field actions. Afternoon handoff. 30/60/90 trend reviews.</p></div><div class="actions"><span class="chip">${m.open} open WO</span><span class="chip ${m.aged14?'warn':''}">${m.aged14} aged 14+</span><span class="chip">${m.holds} holds</span></div></div><div class="subnav"><button class="btn ${opSub==='morning'?'primary':''}" data-ops="morning">Morning Routine</button><button class="btn ${opSub==='field'?'primary':''}" data-ops="field">Field Actions</button><button class="btn ${opSub==='closeout'?'primary':''}" data-ops="closeout">Afternoon Closeout</button><button class="btn ${opSub==='reviews'?'primary':''}" data-ops="reviews">30 / 60 / 90</button><button class="btn ${opSub==='ccri'?'primary':''}" data-ops="ccri">CCRI Prep</button></div></div>${opsSub()}</div>`}
+function opsSub(){if(opSub==='field')return fieldActions(); if(opSub==='closeout')return closeoutOps(); if(opSub==='reviews')return reviewOps(); if(opSub==='ccri')return checkCard('ccri',opsSets.ccri,'CCRI Prep')+reviewCard('CCRI Readiness',ccriText()); return morningOps()}
+function checkCard(k,items,label){let bag=state.ops[k]=state.ops[k]||{};let done=items.filter((_,i)=>bag[i]).length;return `<div class="card col-6 checklist"><div class="section-title"><h3>${label||title(k)}</h3><span class="pill">${done}/${items.length}</span></div>${items.map((it,i)=>`<label><input type="checkbox" class="opchk" data-k="${k}" data-i="${i}" ${bag[i]?'checked':''}><span>${esc(it)}</span></label>`).join('')}<button class="btn" data-clearop="${k}">Clear checklist</button></div>`}
+function morningOps(){return `${checkCard('morning',opsSets.morning,'Morning Routine')}<div class="card col-6"><h3>Morning Report</h3><p class="muted small">Built from current work orders, assignments, inventory, turnovers, CCIRs, and your top priorities.</p><div class="formgrid"><div class="field full"><label>Top 3 priorities today</label><textarea id="morningPriorities" placeholder="1.\n2.\n3."></textarea></div><div class="field full"><label>Command / ISN notifications needed</label><textarea id="morningNotify" placeholder="Who needs to know what?"></textarea></div></div><div class="actions"><button id="copyMorningOps" class="btn">Copy Morning Report</button><button id="saveMorningOps" class="btn primary">Save Morning Snapshot</button></div><textarea id="morningOut" readonly>${esc(morningOpsText())}</textarea></div>`}
+function fieldActions(){return `<div class="card col-12"><div class="page-head"><div><h2>Field Actions</h2><p class="muted">Record what you physically verified, coordinated, submitted, or escalated.</p></div><span class="chip">feeds reports</span></div><div class="formgrid"><div class="field"><label>Building</label><select id="fa_bldg">${buildingOptions()}</select></div><div class="field"><label>Area / room</label><input id="fa_area"></div><div class="field"><label>Action type</label><select id="fa_type"><option>Building walkthrough</option><option>Work order follow-up</option><option>Contractor/vendor access</option><option>Inventory discrepancy</option><option>Check-in / check-out</option><option>Trash / recycling / police call</option><option>Command notification</option><option>CCIR / incident review</option></select></div><div class="field"><label>Official WO / action #</label><input id="fa_wo"></div><div class="field"><label>Severity</label><select id="fa_sev"><option>Routine</option><option>Priority</option><option>Urgent</option><option>Emergency</option></select></div><div class="field"><label>Owner / agency</label><input id="fa_owner" placeholder="ISN, PW, unit, housing..."></div><div class="field full"><label>What was verified / done</label><textarea id="fa_done"></textarea></div><div class="field wide"><label>Next action</label><input id="fa_next"></div><div class="field"><label>Follow-up date</label><input id="fa_follow" type="date"></div><div class="field"><label>Command visibility</label><select id="fa_cmd"><option>No</option><option>Yes</option></select></div><div class="field"><label>CCIR trigger</label><select id="fa_ccir"><option>No</option><option>Possible</option><option>Yes</option></select></div><div class="field"><label>Inventory impact</label><select id="fa_inv"><option>No</option><option>Yes</option></select></div></div><button id="saveFieldAction" class="btn primary">Save Field Action</button></div><div class="card col-12"><h3>Recent Field Actions</h3>${table((state.dailyLogs||[]).filter(x=>x.type==='field').slice(0,12),['date','building','area','actionType','severity','owner','nextAction','followUp','commandVisibility','ccirTrigger'])}</div>`}
+function closeoutOps(){return `${checkCard('closeout',opsSets.closeout,'Afternoon Closeout')}<div class="card col-6"><h3>End-of-Day Handoff</h3><p class="muted small">Use before leaving so loose ends are visible.</p><div class="formgrid"><div class="field full"><label>Tomorrow’s top priorities</label><textarea id="closePriorities" placeholder="1.\n2.\n3."></textarea></div><div class="field full"><label>Unresolved risks / handoff notes</label><textarea id="closeRisks"></textarea></div></div><div class="actions"><button id="copyCloseoutOps" class="btn">Copy Handoff</button><button id="saveCloseoutOps" class="btn primary">Save Closeout Snapshot</button></div><textarea id="closeOut" readonly>${esc(closeoutText())}</textarea></div>`}
+function reviewOps(){return `${reviewCard('30-Day Baseline',reviewText(30))}${reviewCard('60-Day Trend Review',reviewText(60))}${reviewCard('90-Day Leadership Review',reviewText(90))}<div class="card col-12"><h3>Saved Daily Ops Snapshots</h3>${table((state.dailyLogs||[]).slice(0,20),['date','type','building','area','actionType','severity','nextAction','followUp'])}</div>`}
+function reviewCard(label,text){return `<div class="card col-4"><div class="section-title"><h3>${label}</h3><button class="btn" data-copytext="${esc(text)}">Copy</button></div><pre class="small" style="white-space:pre-wrap">${esc(text)}</pre></div>`}
+function opsMetrics(){let wo=state.workOrders||[], inv=[...(state.roomInventory||[]),...(state.buildingInventory||[])], turns=state.turnovers||[];let open=wo.filter(x=>!isClosed(x.status)).length;let aged14=wo.filter(x=>!isClosed(x.status)&&daysOld(x.date)>=14).length;let aged30=wo.filter(x=>!isClosed(x.status)&&daysOld(x.date)>=30).length;let urgent=wo.filter(x=>/urgent|emergency|priority/i.test((x.category||'')+(x.status||'')+(x.next||''))).length;let holds=turns.filter(x=>/hold|not ready|cleaning|furniture|damage|command|review/i.test((x.status||'')+(x.notes||''))).length;let invIssues=inv.filter(x=>/missing|damaged|unserviceable|short/i.test((x.condition||'')+(x.notes||''))).length;return{open,aged14,aged30,urgent,holds,invIssues,assigned:(state.assignments||[]).filter(x=>x.status!=='Vacated').length,ccir:(state.ccirs||[]).length,field:(state.dailyLogs||[]).filter(x=>x.type==='field').length}}
+function daysOld(d){let t=Date.parse(d||''); if(!t)return 0; return Math.floor((Date.now()-t)/86400000)}
+function morningOpsText(){let m=opsMetrics();return `MORNING REPORT\nDate: ${today()}\nBuildings covered: ${[...new Set([...(state.rooms||[]).map(r=>r.building),...(state.workOrders||[]).map(w=>w.building)].filter(Boolean))].join(', ')||'Not listed'}\nRoster loaded: ${morningMetrics().rosterCount}\nActive assignments: ${m.assigned}\nUnassigned roster: ${morningMetrics().unassigned}\nVacant mapped beds: ${vacantBeds()}\nOpen work orders: ${m.open}\nUrgent/Priority indicators: ${m.urgent}\nAged 14+ work orders: ${m.aged14}\nAged 30+ work orders: ${m.aged30}\nRooms/turnovers on hold: ${m.holds}\nInventory discrepancies: ${m.invIssues}\nCCIR categories loaded: ${m.ccir}\nPending check-ins/check-outs: ${(state.turnovers||[]).filter(x=>!/ready/i.test(x.status||'')).length}\n\nTop 3 priorities:\n${val('morningPriorities')||'[enter priorities]'}\n\nCommand / ISN notifications needed:\n${val('morningNotify')||'[enter notifications if required]'}`}
+function closeoutText(){let m=opsMetrics();let todayLogs=(state.dailyLogs||[]).filter(x=>x.date===today());return `END-OF-DAY HANDOFF\nDate: ${today()}\nField actions recorded today: ${todayLogs.filter(x=>x.type==='field').length}\nNew/open work orders: ${m.open}\nUrgent/Priority indicators still open: ${m.urgent}\nAged 14+ issues: ${m.aged14}\nRooms/turnovers not ready: ${m.holds}\nInventory discrepancies: ${m.invIssues}\nCommand notifications today: ${todayLogs.filter(x=>x.commandVisibility==='Yes').length}\nCCIR triggers today: ${todayLogs.filter(x=>x.ccirTrigger&&x.ccirTrigger!=='No').length}\n\nTomorrow’s top priorities:\n${val('closePriorities')||'[enter priorities]'}\n\nUnresolved risks / handoff notes:\n${val('closeRisks')||'[enter handoff notes]'}`}
+function reviewText(days){let m=opsMetrics();let since=Date.now()-days*86400000;let logs=(state.dailyLogs||[]).filter(x=>Date.parse(x.date||'')>=since);let wo=(state.workOrders||[]).filter(x=>!x.date||Date.parse(x.date)>=since);let cats=group(wo,'category');let bldgs=group(wo,'building'); if(days===30)return `30-DAY BASELINE\nBuildings mapped: ${(state.rooms||[]).length}\nRooms/bed spaces mapped: ${(state.rooms||[]).reduce((a,r)=>a+(Number(r.capacity)||0),0)}\nActive assignments: ${m.assigned}\nOpen work orders: ${m.open}\nAged 14+: ${m.aged14}\nRooms/turnovers on hold: ${m.holds}\nInventory discrepancies: ${m.invIssues}\nField actions recorded: ${logs.length}\nCommon WO categories: ${JSON.stringify(cats)}\nCommand support needed: review aged issues, maintenance holds, recurring trash/recycling, and missing/damaged furniture.`; if(days===60)return `60-DAY TREND REVIEW\nWork orders in period: ${wo.length}\nOpen now: ${m.open}\nAged 14+/30+: ${m.aged14}/${m.aged30}\nTop categories: ${JSON.stringify(cats)}\nBuildings with repeated issues: ${JSON.stringify(bldgs)}\nInventory discrepancies: ${m.invIssues}\nPolice call/trash trend: review resident guide and field-action notes.\nRecommended corrections: target recurring categories, owner bottlenecks, access delays, and command-support issues.`; return `90-DAY LEADERSHIP REVIEW\nOverall building health: review open/aged work orders, holds, inventory discrepancies, and CCIR history.\nRoster loaded: ${morningMetrics().rosterCount}\nActive assignments: ${m.assigned}\nUnassigned roster: ${morningMetrics().unassigned}\nVacant mapped beds: ${vacantBeds()}\nOpen work orders: ${m.open}\nAged 30+: ${m.aged30}\nCCIR categories loaded: ${m.ccir}\nInventory discrepancies: ${m.invIssues}\nRequired decisions: long-term maintenance priorities, furniture replacement/accountability, police-call enforcement, and SOP updates.\nNext quarter priorities: reduce aged issues, stabilize check-in/check-out, improve inventory control, and refine command reporting.`}
+function ccriText(){return `CCRI READINESS\nLoaded CCIR/inspection categories: ${(state.ccirs||[]).length}\nBuildings mapped: ${(state.rooms||[]).length}\nOpen work orders: ${opsMetrics().open}\nInventory discrepancies: ${opsMetrics().invIssues}\nUse CCIR / Incidents for 5W reports and notification thresholds. Use Reports for commander-ready output.`}
+function saveOpsSnapshot(kind,text){state.dailyLogs=state.dailyLogs||[];state.dailyLogs.unshift({date:today(),type:kind,report:text});save();alert('Saved '+kind+' snapshot.')}
+function ccir(){return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>CCIR / Incidents</h2><p class="muted">Build 5W reports, import CCIR matrix, and support command notification review.</p></div><span class="chip warn">OPREP-3 review support</span></div><div class="formgrid"><div class="field"><label>CCIR category</label><input id="cc_category" placeholder="Fire, suicide, assault, power outage..."></div><div class="field"><label>Trigger / threshold</label><input id="cc_trigger" placeholder="What makes it reportable?"></div><div class="field"><label>Notify who</label><input id="cc_notify" placeholder="CO, SgtMaj, SDO, ISN Lead, PMO..."></div><div class="field"><label>Urgency</label><select id="cc_urgency"><option>Immediate / voice notification</option><option>Within 30 minutes</option><option>Within 1 hour</option><option>Next business day</option></select></div><div class="field"><label>OPREP-3/SIR consideration</label><select id="cc_oprep"><option>Review required by command</option><option>Likely not OPREP-level</option><option>Possible OPREP-3 SIR</option><option>Known OPREP-3 SIR trigger</option></select></div><div class="field wide"><label>Required info</label><input id="cc_info" value="5Ws, status, actions taken, assistance required, command notified, POC"></div><div class="field full"><label>Notes / command wording</label><textarea id="cc_notes"></textarea></div><div class="field full"><label>Upload/paste command CCIR text later</label><textarea id="cc_upload" placeholder="Paste command CCIR list or extract here."></textarea></div></div><button id="addCCIR" class="btn primary">Add CCIR</button></div><div class="card col-12"><h3>Mass Import CCIR Matrix</h3><p class="muted small">CSV columns: Category, Trigger / Threshold, Notify Who, Urgency, OPREP-3/SIR Consideration, Required Info, Notes.</p><div class="formgrid"><div class="field full"><label>Upload CCIR CSV</label><input id="ccirFile" type="file" accept=".csv,.txt"></div><div class="field full"><label>Or paste CSV text</label><textarea id="ccirPaste" placeholder="Category,Trigger / Threshold,Notify Who,Urgency,OPREP-3/SIR Consideration,Required Info,Notes"></textarea></div></div><div class="actions"><button id="parseCCIR" class="btn primary">Preview CCIRs</button><button id="commitCCIR" class="btn good">Import preview into CCIR matrix</button><button id="clearCCIRPreview" class="btn">Clear preview</button></div><div id="ccirPreview" style="margin-top:12px"></div></div><div class="card col-12"><h2>5W Rapid Incident Template</h2><div class="formgrid"><div class="field"><label>Incident category</label><input id="iw_cat" placeholder="Fire / assault / power outage / self-harm concern"></div><div class="field"><label>When</label><input id="iw_when" placeholder="Date-time / local time"></div><div class="field"><label>Where</label><input id="iw_where" placeholder="Camp, building, room/general area"></div><div class="field"><label>Who</label><input id="iw_who" placeholder="Use minimum necessary; avoid PII unless authorized"></div><div class="field wide"><label>What happened</label><input id="iw_what" placeholder="Plain facts only"></div><div class="field wide"><label>Why / known cause</label><input id="iw_why" placeholder="Known / unknown / under review"></div><div class="field"><label>How discovered/reported</label><input id="iw_how" placeholder="Resident, duty, walkthrough, PMO..."></div><div class="field wide"><label>Actions taken</label><input id="iw_actions" placeholder="911/PMO/duty notified, area secured, work order, isolation, evacuation..."></div><div class="field"><label>Assistance required</label><input id="iw_assist" placeholder="EMS, PMO, PW, command, ISN"></div><div class="field"><label>Notifications made</label><input id="iw_notified" placeholder="SDO, CO, SgtMaj, ISN Lead..."></div></div><div class="actions"><button id="build5w" class="btn primary">Build 5W report</button><button id="copy5w" class="btn">Copy 5W</button><button id="save5w" class="btn good">Save incident</button></div><textarea id="fiveWOut" style="margin-top:12px;min-height:230px"></textarea></div><div class="card col-12"><h3>CCIR matrix</h3>${liveTable('ccirs',state.ccirs,['category','trigger','notify','urgency','oprep','info','notes'],['category','urgency','oprep','notify'],[['category','Category'],['status','Urgency']],['category','trigger','notify','urgency','oprep','info','notes'])}</div><div class="card col-12"><h3>Saved incident / 5W reports</h3>${liveTable('incidents',state.incidents,['date','category','where','what','notified'],['category','where','notified'],[['dateDesc','Newest date'],['dateAsc','Oldest date'],['category','Category']],['category','where','what','notified'])}</div></div>`}
+function commandBrief(){let txt=commandBriefText();return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>Command Brief</h2><p class="muted">Commander-ready BLUF pulled from accountability, work orders, inventory, CCIRs, and Daily Ops.</p></div><div class="actions"><span class="chip">Brief</span><span class="chip warn">No roster names by default</span></div></div><div class="formgrid"><div class="field"><label>Brief title</label><input id="cb_title" value="Building Manager Command Brief"></div><div class="field"><label>Audience</label><select id="cb_audience"><option>Commander / SgtMaj</option><option>BN/Squadron Leadership</option><option>ISN Lead</option><option>Barracks Leadership</option></select></div><div class="field"><label>Timeframe</label><select id="cb_time"><option>Current snapshot</option><option>Last 24 hours</option><option>Last 7 days</option><option>30/60/90 review</option></select></div><div class="field full"><label>Buildings to include</label><select id="cb_buildings" multiple size="6">${buildingList().map(b=>`<option value="${esc(b)}">Building ${esc(b)}</option>`).join('')}</select><p class="small muted">Leave blank to brief all buildings. Hold Command/Ctrl to select multiple buildings.</p></div><div class="field full"><label>BLUF / commander message</label><textarea id="cb_bluf" placeholder="Example: Building posture is stable, but aged HVAC and furniture shortages need command visibility."></textarea></div><div class="field full"><label>Commander / unit support needed</label><textarea id="cb_support" placeholder="List decisions, enforcement, police call support, room moves, access, or resident messaging needed."></textarea></div><div class="field full"><label>Next 24–72 hours</label><textarea id="cb_next" placeholder="Known maintenance visits, inspections, check-ins/check-outs, follow-ups, or risk items."></textarea></div></div><div class="actions"><button id="buildCommandBrief" class="btn primary">Build Command Brief</button><button id="copyCommandBrief" class="btn">Copy Brief</button><button id="downloadCommandBrief" class="btn">Download TXT</button></div><textarea id="commandBriefOut" style="margin-top:12px;min-height:420px">${esc(txt)}</textarea></div><div class="card col-12"><h3>Data feeding this brief</h3><div class="workflow missionCards"><button data-go="accountability"><span class="wfIcon">▤</span><b>Accountability</b><span class="muted">Roster, assigned, unassigned, vacancy.</span></button><button data-go="workorders"><span class="wfIcon">◫</span><b>Work Orders</b><span class="muted">Open, urgent, aged, next actions.</span></button><button data-go="inventory"><span class="wfIcon">▣</span><b>Inventory</b><span class="muted">Missing/damaged furniture and holds.</span></button><button data-go="ccir"><span class="wfIcon">△</span><b>CCIR / Incidents</b><span class="muted">Triggers and saved 5W reports.</span></button></div></div></div>`}
+function commandBriefText(){let selected=selectedBriefBuildings();let om=opsMetrics(selected), mm=morningMetricsFiltered(selected);let open=(state.workOrders||[]).filter(x=>!isClosed(x.status)&&inBuildings(x,selected));let aged=open.filter(x=>daysOld(x.date)>=14);let aged30=open.filter(x=>daysOld(x.date)>=30);let urgent=open.filter(x=>/urgent|emergency|priority/i.test((x.category||'')+(x.status||'')+(x.next||'')));let inv=[...(state.roomInventory||[]),...(state.buildingInventory||[])].filter(x=>inBuildings(x,selected)&&/missing|damaged|unserviceable|short/i.test((x.condition||'')+(x.notes||'')));let holds=(state.turnovers||[]).filter(x=>inBuildings(x,selected)&&/hold|not ready|cleaning|furniture|damage|command|review/i.test((x.status||'')+(x.notes||'')));let buildings=selected.length?selected:buildingList();let capRows=buildingCapacitySummary(buildings);let capText=capRows.map(x=>`- Bldg ${x.building}: capacity ${x.total||x.roomMapped||0}, unavailable ${x.unavailable}, occupied ${x.occupied||x.assigned}, available ${x.available||x.vacant}`).join('\n')||'- No building capacity loaded';let topWO=open.slice(0,8).map(w=>`- Bldg ${w.building||'N/A'} ${w.area||''} | ${w.category||'Issue'} | ${w.status||'Open'} | WO ${w.number||'N/A'} | Next: ${w.next||'Not entered'}`).join('\n')||'- None entered';let ccirs=(state.ccirs||[]).slice(0,8).map(c=>`- ${c.category||'CCIR'}: ${c.trigger||'trigger not entered'}; notify ${c.notify||'not listed'}; ${c.urgency||''}`).join('\n')||'- No CCIR matrix loaded';let recentField=(state.dailyLogs||[]).filter(x=>x.type==='field'&&inBuildings(x,selected)).slice(0,6).map(x=>`- ${x.date||''} Bldg ${x.building||'N/A'} ${x.area||''}: ${x.actionType||'Action'}; Next: ${x.nextAction||'Not entered'}`).join('\n')||'- No recent field actions recorded';let bluf=val('cb_bluf')||'Enter BLUF: overall posture, main risk, and decision needed.';let support=val('cb_support')||'Enter commander/unit support needed.';let next=val('cb_next')||'Enter next 24–72 hour actions.';return `${val('cb_title')||'BUILDING MANAGER COMMAND BRIEF'}
+Audience: ${val('cb_audience')||'Commander / SgtMaj'}
+Timeframe: ${val('cb_time')||'Current snapshot'}
+Buildings selected: ${buildings.join(', ')||'All / not listed'}
+Generated: ${new Date().toLocaleString()}
 
 BLUF:
-- Open local follow-up items: ${open.length}
-- Emergency/Urgent open items: ${urgent.length}
-- Items aging 14+ days: ${aging.length}
-- Closed/completed local items retained in app: ${closed.length}
-- Average resolution time for completed items with dates: ${stats.avgResolutionText}
+${bluf}
 
-Open items by category:
-${formatCounts(byCategory)}
+1. ACCOUNTABILITY / ROOM POSTURE
+Buildings covered: ${buildings.join(', ')||'Not listed'}
+Roster loaded: ${mm.rosterCount}
+Assigned: ${mm.assigned}
+Unassigned: ${mm.unassigned}
+Vacant mapped beds: ${totalVacantBeds(buildings)}
+Female roster/assigned: ${mm.femaleRoster}/${mm.female}
+Rank groups: ${JSON.stringify(mm.rosterByRank)}
+Sex: ${JSON.stringify(mm.rosterBySex)}
+Sections: ${JSON.stringify(mm.rosterBySection)}
 
-Open items by building:
-${formatCounts(byBuilding)}
+Building capacity:
+${capText}
 
-Priority items:
-${urgent.length ? urgent.map((i, idx) => `${idx+1}. ${issueTitle(i)} | WO: ${cleanLine(i.wo)} | Next: ${cleanLine(i.next, "None entered")}`).join("\n") : "None identified in the local tracker."}
+2. WORK ORDERS
+Open: ${om.open}
+Urgent/Priority indicators: ${urgent.length}
+Aged 14+: ${aged.length}
+Aged 30+: ${aged30.length}
+Top open items:
+${topWO}
 
-Aging 14+ days:
-${aging.length ? aging.map((i, idx) => `${idx+1}. ${issueTitle(i)} | Reported: ${cleanLine(i.reportedDate || (i.created || "").slice(0,10))} | Status: ${cleanLine(i.status)} | Next: ${cleanLine(i.next, "None entered")}`).join("\n") : "None identified in the local tracker."}
+3. HABITABILITY / SAFETY / SECURITY
+Rooms/turnovers on hold: ${holds.length}
+CCIR categories loaded: ${(state.ccirs||[]).length}
+Saved 5W/incident reports: ${(state.incidents||[]).length}
+CCIR review items:
+${ccirs}
 
-Open item details:
-${lines.length ? lines.join("\n") : "No open local tracker items."}
+4. INVENTORY / FURNITURE
+Room inventory records: ${(state.roomInventory||[]).filter(x=>inBuildings(x,selected)).length}
+Building inventory records: ${(state.buildingInventory||[]).filter(x=>inBuildings(x,selected)).length}
+Missing/damaged/unserviceable indicators: ${inv.length}
 
-Privacy note: This snapshot is generated from the personal no-PII tracker and does not replace official QSRMax/USMCMax, ISN, government, or local SOP reporting.`;
-}
+5. TRASH / RECYCLING / POLICE CALL
+Use Resident Guide and Field Actions to brief recurring exterior sanitation, bulk trash, and recycling issues.
+Recent field actions:
+${recentField}
 
-function countBy(items, field) {
-  return items.reduce((acc, i) => {
-    const key = cleanLine(i[field], "Not specified");
-    acc[key] = (acc[key] || 0) + 1;
-    return acc;
-  }, {});
-}
-function formatCounts(obj) {
-  const entries = Object.entries(obj).sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]));
-  return entries.length ? entries.map(([k,v]) => `- ${k}: ${v}`).join("\n") : "- None";
-}
-function dateOnlyValue(v) {
-  if (!v) return "";
-  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0,10);
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0,10);
-}
-function dateAtNoon(v) {
-  const d = dateOnlyValue(v);
-  return d ? new Date(`${d}T12:00:00`) : null;
-}
-function isIssueClosed(i) {
-  return (i?.status || "").toLowerCase() === "closed" || !!(i?.closedDate || i?.closedAt);
-}
-function itemStartDate(i) {
-  return dateOnlyValue(i?.reportedDate || i?.created);
-}
-function itemClosedDate(i) {
-  return dateOnlyValue(i?.closedDate || i?.closedAt);
-}
-function daysBetween(start, end) {
-  const s = dateAtNoon(start);
-  const e = dateAtNoon(end);
-  if (!s || !e) return null;
-  return Math.max(0, Math.floor((e - s) / 86400000));
-}
-function daysOld(v) {
-  if(!v) return 0;
-  const d = dateAtNoon(v);
-  if(!d) return 0;
-  const today = dateAtNoon(todayISO());
-  return Math.max(0, Math.floor((today - d) / 86400000));
-}
-function resolutionDays(i) {
-  if (!isIssueClosed(i)) return null;
-  return daysBetween(itemStartDate(i), itemClosedDate(i));
-}
-function workOrderStats() {
-  const issues = state.issues || [];
-  const open = issues.filter(i => !isIssueClosed(i));
-  const closed = issues.filter(i => isIssueClosed(i));
-  const urgent = open.filter(i => ["Emergency", "Urgent"].includes(i.priority));
-  const aging14 = open.filter(i => daysOld(itemStartDate(i)) >= 14);
-  const aging30 = open.filter(i => daysOld(itemStartDate(i)) >= 30);
-  const resolved = closed.map(resolutionDays).filter(v => Number.isFinite(v));
-  const avg = resolved.length ? resolved.reduce((a,b) => a + b, 0) / resolved.length : null;
-  return {
-    total: issues.length,
-    open,
-    closed,
-    urgent,
-    aging14,
-    aging30,
-    resolvedDays: resolved,
-    avgResolution: avg,
-    avgResolutionText: avg === null ? "No completed items with date data" : `${avg.toFixed(1)} day${Math.round(avg) === 1 ? "" : "s"}`,
-    byCategory: countBy(open, "category"),
-    byBuilding: countBy(open, "building")
-  };
-}
-function issueAgeText(i) {
-  if (isIssueClosed(i)) {
-    const d = resolutionDays(i);
-    return d === null ? "Closed" : `Closed in ${d} day${d === 1 ? "" : "s"}`;
-  }
-  const age = daysOld(itemStartDate(i));
-  return `${age} day${age === 1 ? "" : "s"} open`;
-}
+6. COMMAND / UNIT SUPPORT NEEDED
+${support}
 
-async function copyText(text, label="Text") {
-  try {
-    await navigator.clipboard.writeText(text);
-    alert(`${label} copied.`);
-  } catch {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.focus();
-    ta.select();
-    document.execCommand("copy");
-    ta.remove();
-    alert(`${label} copied.`);
-  }
-}
+7. NEXT 24–72 HOURS
+${next}
 
-function downloadText(filename, text) {
-  const blob = new Blob([text], {type:"text/plain;charset=utf-8"});
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
+NOTE: This is a command-briefing aid. It does not replace official systems, command reporting, CCIR/OPREP-3 determination, or approved records.`}
+function morningMetricsFiltered(list){let base=morningMetrics(); if(!list||!list.length)return base; let roster=(state.marines||[]).filter(x=>inBuildings(x,list)); let active=currentAssignments().filter(x=>inBuildings(x,list)); let assignedIds=new Set(active.map(x=>String(x.edipi||'').trim()).filter(Boolean)); let unassigned=roster.filter(m=>!(m.building||m.room||m.bed)&&!assignedIds.has(String(m.edipi||'').trim())).length; return{active,roster,rosterCount:roster.length,assigned:active.length,unassigned,femaleRoster:roster.filter(x=>/^f/i.test(x.sex)).length,female:active.filter(x=>/^f/i.test(x.sex)).length,byRank:group(active,'rankGroup'),bySex:group(active,'sex'),bySection:group(active,'section'),rosterByRank:group(roster,'rankGroup'),rosterBySex:group(roster,'sex'),rosterBySection:group(roster,'workSection')}}
+function opsMetrics(list){let w=(state.workOrders||[]).filter(x=>inBuildings(x,list));let open=w.filter(x=>!isClosed(x.status));return{open:open.length,closed:w.length-open.length,aged14:open.filter(x=>daysOld(x.date)>=14).length,aged30:open.filter(x=>daysOld(x.date)>=30).length}}
+function reports(){return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>Report Builder</h2><p class="muted">Choose sections. Copy or export.</p></div><span class="chip">PIN gated export</span></div><div class="formgrid"><div class="field"><label>Report title</label><input id="rp_title" value="Building Manager Report"></div><div class="field"><label>Audience</label><select id="rp_audience"><option>Commander</option><option>ISN Lead</option><option>BN/Squadron Leadership</option><option>Barracks Leadership</option><option>Internal Control</option></select></div><div class="field"><label>Timeframe</label><select id="rp_time"><option>Current snapshot</option><option>Last 7 days</option><option>Last 30 days</option><option>30/60/90 review</option></select></div><div class="field full checklist"><label><input type="checkbox" class="rpsec" value="morning" checked><span>Morning accountability</span></label><label><input type="checkbox" class="rpsec" value="dailyops" checked><span>Daily Ops: morning, field actions, closeout, 30/60/90</span></label><label><input type="checkbox" class="rpsec" value="commandbrief" checked><span>Command Brief</span></label><label><input type="checkbox" class="rpsec" value="roster"><span>Roster count by rank/sex/section</span></label><label><input type="checkbox" class="rpsec" value="ccir"><span>CCIR / notification matrix</span></label><label><input type="checkbox" class="rpsec" value="incidents"><span>Saved 5W / incident reports</span></label><label><input type="checkbox" class="rpsec" value="inventory"><span>Inventory / missing furniture</span></label><label><input type="checkbox" class="rpsec" value="contractors"><span>ISN contractor control</span></label><label><input type="checkbox" class="rpsec" value="resident"><span>Resident guide issues: trash/recycling/police call</span></label></div></div><div class="actions"><button id="buildReport" class="btn primary">Build report</button><button id="copyReport" class="btn">Copy report</button><button id="downloadReport" class="btn">Download report TXT</button></div><textarea id="reportOut" style="margin-top:12px;min-height:320px"></textarea></div></div>`}
+function buildReport(){let chosen=[...document.querySelectorAll('.rpsec:checked')].map(x=>x.value);let t=val('rp_title'),aud=val('rp_audience'),time=val('rp_time');let out=`${t}\nAudience: ${aud}\nTimeframe: ${time}\nGenerated: ${new Date().toLocaleString()}\n\n`; if(chosen.includes('morning'))out+=morningText()+'\n\n'; if(chosen.includes('commandbrief'))out+=commandBriefText()+'\n\n'; if(chosen.includes('dailyops'))out+=`DAILY OPS\n`+morningOpsText()+'\n\n'+closeoutText()+'\n\n30/60/90 REVIEW\n'+reviewText(30)+'\n\n'+reviewText(60)+'\n\n'+reviewText(90)+'\n\n'; if(chosen.includes('roster'))out+=`ROSTER COUNTS\nBy rank: ${JSON.stringify(group(state.marines,'rankGroup'))}\nBy sex: ${JSON.stringify(group(state.marines,'sex'))}\nBy section: ${JSON.stringify(group(state.marines,'section'))}\n\n`; if(chosen.includes('ccir'))out+=`CCIR MATRIX\n`+state.ccirs.map(c=>`- ${c.category}: ${c.trigger}; notify ${c.notify}; ${c.urgency}`).join('\n')+'\n\n'; if(chosen.includes('inventory'))out+=`INVENTORY\nRoom inventory records: ${state.roomInventory.length}\nBuilding inventory records: ${state.buildingInventory.length}\nTurnovers: ${state.turnovers.length}\n\n`; if(chosen.includes('contractors'))out+=`ISN CONTROL\nContractors loaded: ${state.contractors.length}\nIssues: ${state.contractors.filter(c=>['Expired','Missing','Pending'].includes(c.idCard)||['Expired','Missing','Pending'].includes(c.loa)||['Expired','Missing','Pending'].includes(c.sofa)).length}\n\n`; if(chosen.includes('resident'))out+=residentText()+'\n'; return out}
+function contractors(){return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>ISN Control</h2><p class="muted">Lead/GM accountability and contractor readiness.</p></div><span class="chip warn">No dependent details</span></div><div class="formgrid"><div class="field"><label>Role</label><select id="ct_role"><option>Lead Building Manager</option><option>General Building Manager</option><option>Program/PM Staff</option></select></div><div class="field"><label>Name</label><input id="ct_name"></div><div class="field"><label>Assigned lead</label><input id="ct_lead"></div><div class="field"><label>Base/buildings</label><input id="ct_bldgs"></div><div class="field"><label>ID card/CAC/DBIDS</label><select id="ct_id"><option>Pending</option><option>Current</option><option>Expired</option><option>Missing</option><option>N/A</option></select></div><div class="field"><label>LOA</label><select id="ct_loa"><option>Pending</option><option>Current</option><option>Expired</option><option>Missing</option><option>N/A</option></select></div><div class="field"><label>Clearance eligibility</label><select id="ct_clearance"><option>Pending</option><option>Verified</option><option>Issue</option><option>N/A</option></select></div><div class="field"><label>Personal vehicle</label><select id="ct_vehicle"><option>Unknown</option><option>Yes</option><option>No</option><option>Needs review</option></select></div><div class="field"><label>SOFA/admin status</label><select id="ct_sofa"><option>Pending</option><option>Current</option><option>Needs review</option><option>Expired</option></select></div><div class="field"><label>Dependents on island?</label><select id="ct_dep"><option>Unknown</option><option>No</option><option>Yes - do not list details</option></select></div><div class="field full"><label>Notes / required action</label><textarea id="ct_notes"></textarea></div></div><button id="addContractor" class="btn primary">Add contractor control record</button></div><div class="card col-12"><div class="section-title"><h2>Lead / GM Roster</h2><button id="exportContractors" class="btn">Export CSV</button></div>${liveTable('contractors',state.contractors,['role','name','lead','bldgs','idCard','loa','clearance','vehicle','sofa','dependents','notes'],['role','lead','idCard','sofa'],[['name','Name'],['status','Status']],['role','name','lead','bldgs','idCard','loa','clearance','vehicle','sofa','dependents','notes'])}</div><div class="card col-12"><h2>Handbook / SOP upload holding area</h2><textarea id="hb_text">${esc(state.handbook.text)}</textarea><div class="actions"><button id="saveHandbook" class="btn primary">Save handbook text</button></div></div></div>`}
 
-function prepareMail(subject, body) {
-  const url = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  if (url.length > 7500) {
-    copyText(body, "Email body");
-    alert("This email is long, so I copied the body instead. Paste it into your email app and add recipients manually.");
-    return;
-  }
-  window.location.href = url;
-}
+function roomManagement(){let sub={checkin:roomCheckInView,checkout:roomCheckOutView,transfer:roomTransferView,turnover:turnover,history:roomMoveHistoryView}[roomMgmtSub]||roomCheckInView;let labels={checkin:'Check-In',checkout:'Check-Out',transfer:'Transfer',turnover:'Turnover',history:'Move History'};return `<div class="subnav">${['checkin','checkout','transfer','turnover','history'].map(s=>`<button class="btn ${roomMgmtSub===s?'active':''}" data-roommgmt="${s}">${labels[s]}</button>`).join('')}</div>${sub()}`}
+function roomCheckInView(){return assignmentView().replace('<h2>Check-In / Room Proposal</h2>', '<h2>Check-In / Room Assignment</h2>').replace('</div><div class="actions"><button id="fillMarine"', `</div><div class="card col-12"><h3>Issue / Standard Room Inventory</h3>${inventoryChecklistHtml('ci')}<div class="field full"><label>Inventory notes</label><textarea id="ci_notes" placeholder="Document missing/damaged/not issued items. Partial check-in is allowed but should remain flagged until resolved."></textarea></div><div class="actions"><button id="printInventorySheet" class="btn">Print / download inventory sheet</button><span class="chip warn">Partial check-in allowed</span></div></div><div class="actions"><button id="fillMarine"`)}
+function roomCheckOutView(){let rows=currentAssignments();return `<div class="grid"><div class="card col-12"><h2>Check-Out</h2><p class="muted">Clear a Marine from a room/bed, document furniture/condition, and set the bed to ready or hold.</p><div class="formgrid"><div class="field wide"><label>Select assigned Marine</label><select id="co_marine"><option value="">Select Marine</option>${rows.map((m,i)=>`<option value="${i}">${esc(m.rank)} ${esc(m.last)}, ${esc(m.first)} (${esc(m.edipi)}) — Bldg ${esc(m.building)} Rm ${esc(m.room)} Bed ${esc(m.bed)}</option>`).join('')}</select></div><div class="field"><label>Checkout date</label><input id="co_date" type="date" value="${today()}"></div><div class="field"><label>Reason</label><select id="co_reason"><option>PCS</option><option>EAS</option><option>Unit move</option><option>Moved to family housing</option><option>OHA/off-base</option><option>Command-directed</option><option>Other</option></select></div><div class="field"><label>Room status after checkout</label><select id="co_status"><option>Ready</option><option>Cleaning required</option><option>Maintenance hold</option><option>Furniture missing</option><option>Damage documentation required</option><option>Command follow-up required</option></select></div></div><h3>Return / Room Inventory</h3>${inventoryChecklistHtml('ci')}<div class="field full"><label>Checkout notes</label><textarea id="co_notes"></textarea></div><div class="actions"><button id="saveCheckout" class="btn primary">Save check-out</button><button id="printInventorySheet" class="btn">Print / download inventory sheet</button></div></div></div>`}
+function roomTransferView(){return reassignmentView().replace('<h2>Reassign Marine</h2>','<h2>Transfer / Reassignment</h2>')}
+function roomMoveHistoryView(){return `<div class="grid"><div class="card col-12"><h2>Move History</h2>${table(state.assignmentHistory||[],['date','edipi','rank','last','first','fromBuilding','fromRoom','fromBed','toBuilding','toRoom','toBed','reason','notes'])}</div><div class="card col-12"><h2>Check-In / Check-Out Records</h2>${table(state.checkRecords||[],['date','type','edipi','rank','last','first','building','room','bed','status','reason','notes'])}</div></div>`}
+function inventory(){let sub={room:roomInv,building:bldgInv,turnover:turnover}[invSub]||roomInv;return `<div class="subnav">${['room','building','turnover'].map(s=>`<button class="btn ${invSub===s?'active':''}" data-inv="${s}">${title(s)}</button>`).join('')}</div>${sub()}`}
+function roomInv(){return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>Room Inventory</h2><p class="muted">Furniture, asset tags, condition.</p></div><span class="chip">Room</span></div><div class="formgrid"><div class="field"><label>Building</label><input id="ri_bldg"></div><div class="field"><label>Room</label><input id="ri_room"></div><div class="field"><label>Item</label><input id="ri_item" placeholder="Bed, desk, chair..."></div><div class="field"><label>Expected</label><input id="ri_exp" type="number"></div><div class="field"><label>Present</label><input id="ri_pres" type="number"></div><div class="field"><label>Condition</label><select id="ri_cond"><option>Serviceable</option><option>Damaged</option><option>Missing</option><option>Unserviceable</option><option>Work order submitted</option></select></div><div class="field"><label>Asset tag / barcode / serial</label><input id="ri_tag"></div><div class="field wide"><label>Notes</label><input id="ri_notes"></div></div><button id="addRoomInv" class="btn primary">Add inventory item</button></div><div class="card col-12">${liveTable('roomInventory',state.roomInventory,['date','building','room','item','expected','present','condition','tag','notes'],['building','room','item','condition'],[['dateDesc','Newest date'],['dateAsc','Oldest date'],['building','Building/room']],['building','room','item','condition','tag','notes'])}</div></div>`}
+function bldgInv(){return `<div class="grid"><div class="card col-12"><h2>Building Inventory</h2><div class="formgrid"><div class="field"><label>Building</label><input id="bi_bldg"></div><div class="field"><label>Area</label><input id="bi_area"></div><div class="field"><label>Item</label><input id="bi_item"></div><div class="field"><label>ID/tag/serial</label><input id="bi_tag"></div><div class="field"><label>Qty</label><input id="bi_qty" type="number"></div><div class="field"><label>Owner/agency</label><input id="bi_owner"></div><div class="field"><label>Condition</label><select id="bi_cond"><option>Serviceable</option><option>Damaged</option><option>Missing</option><option>Unserviceable</option></select></div><div class="field wide"><label>Notes</label><input id="bi_notes"></div></div><button id="addBldgInv" class="btn primary">Add building inventory</button></div><div class="card col-12">${liveTable('buildingInventory',state.buildingInventory,['date','building','area','item','idtag','qty','owner','condition','notes'],['building','area','condition','owner'],[['dateDesc','Newest date'],['dateAsc','Oldest date'],['building','Building/area']],['building','area','item','idtag','owner','condition','notes'])}</div></div>`}
+function turnover(){return `<div class="grid"><div class="card col-12"><h2>Check-In / Check-Out / Turnover</h2><div class="formgrid"><div class="field"><label>Date</label><input id="to_date" type="date" value="${today()}"></div><div class="field"><label>Building</label><input id="to_bldg"></div><div class="field"><label>Room</label><input id="to_room"></div><div class="field"><label>Type</label><select id="to_type"><option>Check-in</option><option>Check-out</option><option>Turnover</option><option>Pre-occupancy</option><option>Maintenance hold</option></select></div><div class="field"><label>Status</label><select id="to_status"><option>Ready for occupancy</option><option>Maintenance hold</option><option>Cleaning required</option><option>Furniture missing</option><option>Damage documentation needed</option><option>Command follow-up required</option><option>Pay/housing review recommended</option></select></div><div class="field wide"><label>Notes</label><input id="to_notes"></div></div><button id="addTurnover" class="btn primary">Add turnover record</button></div><div class="card col-12">${liveTable('turnovers',state.turnovers,['date','building','room','type','status','notes'],['building','room','type','status'],[['dateDesc','Newest date'],['dateAsc','Oldest date'],['building','Building/room']],['building','room','type','status','notes'])}</div></div>`}
+function resident(){return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>Resident Guide</h2><p class="muted">Trash, recycling, police call, maintenance reporting.</p></div><span class="chip">Resident-facing</span></div><div class="formgrid"><div class="field full"><label>Maintenance reporting link / QR note</label><input id="rg_maint" value="${esc(state.residentGuide.maintenanceLink)}"></div><div class="field full"><label>Trash rules</label><textarea id="rg_trash">${esc(state.residentGuide.trashRules)}</textarea></div><div class="field full"><label>Recycling rules</label><textarea id="rg_recycle">${esc(state.residentGuide.recyclingRules)}</textarea></div><div class="field full"><label>Bulk trash</label><textarea id="rg_bulk">${esc(state.residentGuide.bulkTrash)}</textarea></div><div class="field full"><label>Police call / exterior cleanup</label><textarea id="rg_police">${esc(state.residentGuide.policeCall)}</textarea></div></div><div class="actions"><button id="saveResident" class="btn primary">Save guide</button><button id="copyResident" class="btn">Copy resident guide</button></div></div></div>`}
+const guideItems=[['Privacy / Data Handling','EDIPI, full names, unit identifiers, room assignments, sex, section, and location data are sensitive. Use minimum necessary data. Do not store SSNs, medical information, dependent details, CAC images, discipline allegations, or pay records. Protect backups and reports. Use PIN-gated export and encrypted backup for real rosters.'],['Roster Import','Use CSV with EDIPI, Rank, Pay Grade, Last, MI, First, UIC, RUC, MCC, Unit Name, Company, Platoon, Work Section, Camp, Camp UIC, Sex, Building, Room, Bed, Floor, and Wing. Import preview first, review, then commit. This is sensitive roster/location data.'],['Accountability','Use Building Setup to create buildings, floors, wings, rooms, and bed spaces. Building Capacity reviews active/archived buildings. The morning report shows roster and assigned Marines by rank group, sex, and section. Imported building/room/bed fields count as assigned. Use Reassign Marine when rooms change. Room proposal uses sex separation first, then rank grouping, then section integrity.'],['CCIR / OPREP-3','Load command CCIRs as categories and triggers. Use the 5W template to gather initial facts for command notification and possible OPREP-3 SIR review. The app does not submit OPREP-3 and does not replace command SOP/MCO requirements.'],['Command Brief','Use the Command Brief lane for commander/SgtMaj-facing BLUF. Select specific buildings to brief, or leave blank for all buildings. It pulls accountability, capacity, work orders, CCIRs, field actions, inventory, and turnover holds while avoiding roster names by default.'],['Reports','Build reports by selecting sections. Reports pull data from roster, accountability, Command Brief, CCIR, 5W incidents, inventory, contractor control, and resident guide. Sensitive exports are PIN-gated.'],['ISN Control','Track Lead/GMs, ID card/DBIDS/CAC status, LOA, clearance eligibility, SOFA/admin status, vehicle, and building assignments. Do not upload actual IDs or dependent details.'],['Inventory','Use room inventory for furniture/assets by room. Use building inventory for common-area equipment. Manual barcode/asset tag field is included; camera scanning should wait for approval.'],['Daily Ops','Use Morning Routine to set the picture, Field Actions to record what you worked, Afternoon Closeout to build the handoff, and 30/60/90 Reviews to identify trends from entered data.'],['Inspections','Daily Ops is the routine self-audit. The 30/60/90 reviews are management reviews generated from work orders, inventory, turnovers, field actions, CCIRs, and accountability data.'],['Body Camera / Photos','Do not use body-worn video unless ISN/government customer approves in writing. Prefer controlled still photos of deficiencies only, no people or PII.']];
+function guide(){let term=(qGuide||'').toLowerCase();let list=guideItems.filter(x=>(x[0]+' '+x[1]).toLowerCase().includes(term));return `<div class="grid"><div class="card col-12"><div class="page-head"><div><h2>User Guide</h2><p class="muted">Search instructions and operating notes.</p></div></div><input id="guideSearch" value="${esc(qGuide)}" placeholder="Search guide: privacy, roster, CCIR, reports, SOFA, inventory..."></div><div class="card col-12 list">${list.map(x=>`<div class="item"><h3>${esc(x[0])}</h3><p>${esc(x[1])}</p></div>`).join('')||'<p class="muted">No guide results.</p>'}</div></div>`}
+function settings(){return `<div class="grid"><div class="card col-6"><h2>Display</h2><div class="formgrid"><div class="field"><label>Font size 16–56</label><input id="setFont" type="number" min="16" max="56" value="${state.settings.fontSize}"></div></div><button id="saveDisplay" class="btn primary">Save display</button></div><div class="card col-6"><h2>PIN</h2><label class="checklist"><input id="pinEnabled" type="checkbox" ${state.settings.pinEnabled?'checked':''}><span>Enable PIN</span></label><input id="pinSet" type="password" inputmode="numeric" placeholder="New PIN" value="${esc(state.settings.pin)}"><div class="actions"><button id="savePin" class="btn primary">Save PIN</button><button id="clearPin" class="btn danger">Reset PIN only</button></div></div><div class="card col-12"><h2>Backup / Restore</h2><div class="actions"><button id="backupAll" class="btn">Download backup JSON - PIN</button><input id="restoreFile" type="file" accept=".json"><div class="formgrid" style="margin-top:12px"><div class="field wide"><label>Encrypted backup passphrase</label><input id="backupPass" type="password" placeholder="Passphrase for encrypted backup / restore"></div></div><div class="actions"><button id="backupEncrypted" class="btn good">Download encrypted backup</button><input id="restoreEncryptedFile" type="file" accept=".json"></div><p class="small muted">Encrypted backup uses browser Web Crypto AES-GCM with a passphrase. Use a strong passphrase and still protect the file.</p></div></div><div class="card col-12"><h2>Privacy warning</h2><button id="showPrivacy" class="btn warn">Show privacy disclaimer</button></div><div class="card col-12"><h2>Danger Zone</h2><p class="small muted">Start Fresh deletes all locally saved app data for this browser, including roster, buildings, work orders, inventory, CCIRs, room assignments, settings, and test imports. Download a backup first if you need anything.</p><div class="actions"><button id="startFresh" class="btn danger">Start Fresh / Delete All Data</button></div></div></div>`}
 
-function slug(v) {
-  return String(v || "item").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/(^-|-$)/g,"").slice(0,60) || "item";
-}
+function filterLabel(k){return ({unitName:'Unit',workSection:'Work Section',rankGroup:'Rank Group',sexRule:'Sex Rule',rankRule:'Rank Rule',idCard:'ID Card',oprep:'OPREP/SIR',where:'Where'})[k]||title(k)}
+function sortKeyVal(x,key){return String((x&&x[key])||'').toLowerCase()}
+function liveFiltered(key,arr,searchFields=[]){arr=(arr||[]).map((x,i)=>({...x,__idx:i}));let f=liveFilters[key]||{};let q=String(f.q||'').toLowerCase().trim();let rows=arr.filter(r=>{if(q){let pool=searchFields.length?searchFields.map(k=>r[k]).join(' '):JSON.stringify(r);if(!String(pool).toLowerCase().includes(q))return false;}for(let k of Object.keys(f)){if(k==='q'||k==='sort')continue;let want=String(f[k]||'').trim();if(want&&String(r[k]||'').trim()!==want)return false;}return true;});let sort=f.sort||'';let dateNum=x=>new Date(x.date||x.when||0).getTime()||0;if(sort==='dateDesc')rows.sort((a,b)=>dateNum(b)-dateNum(a));else if(sort==='dateAsc')rows.sort((a,b)=>dateNum(a)-dateNum(b));else if(sort==='last')rows.sort((a,b)=>sortKeyVal(a,'last').localeCompare(sortKeyVal(b,'last'))||sortKeyVal(a,'first').localeCompare(sortKeyVal(b,'first')));else if(sort==='rank')rows.sort((a,b)=>sortKeyVal(a,'payGrade').localeCompare(sortKeyVal(b,'payGrade'))||sortKeyVal(a,'last').localeCompare(sortKeyVal(b,'last')));else if(sort==='building')rows.sort((a,b)=>(sortKeyVal(a,'building')+sortKeyVal(a,'room')+sortKeyVal(a,'bed')).localeCompare(sortKeyVal(b,'building')+sortKeyVal(b,'room')+sortKeyVal(b,'bed'),undefined,{numeric:true}));else if(sort==='section')rows.sort((a,b)=>(sortKeyVal(a,'workSection')+sortKeyVal(a,'section')+sortKeyVal(a,'last')).localeCompare(sortKeyVal(b,'workSection')+sortKeyVal(b,'section')+sortKeyVal(b,'last')));else if(sort==='status')rows.sort((a,b)=>sortKeyVal(a,'status').localeCompare(sortKeyVal(b,'status')));else if(sort==='category')rows.sort((a,b)=>sortKeyVal(a,'category').localeCompare(sortKeyVal(b,'category')));else if(sort==='name')rows.sort((a,b)=>sortKeyVal(a,'name').localeCompare(sortKeyVal(b,'name')));return rows}
+function liveFilterBox(key,arr,fields=[],sortOptions=[]){let f=liveFilters[key]||{};let total=(arr||[]).length;let visible=liveFiltered(key,arr).length;let selects=fields.map(k=>`<div class="field"><label>${esc(filterLabel(k))}</label><select data-lf-key="${key}" data-lf-field="${k}">${optList(uniq(arr,k),f[k]||'')}</select></div>`).join('');let sorts=sortOptions.length?`<div class="field"><label>Sort</label><select data-lf-key="${key}" data-lf-field="sort">${sortOptions.map(([v,l])=>`<option value="${esc(v)}" ${String(f.sort||'')===String(v)?'selected':''}>${esc(l)}</option>`).join('')}</select></div>`:'';return `<div class="notice"><div class="section-title"><h3>Filters</h3><span class="pill">${visible} of ${total} visible</span></div><div class="formgrid compact"><div class="field wide"><label>Search loaded records</label><input data-lf-key="${key}" data-lf-field="q" value="${esc(f.q||'')}" placeholder="Search this table..."></div>${selects}${sorts}</div><div class="actions" style="margin-top:8px"><button class="btn primary" data-lf-apply="${key}">Apply filters</button><button class="btn" data-lf-reset="${key}">Reset filters</button></div></div>`}
+function liveTable(key,arr,cols,fields=[],sortOptions=[],searchFields=[]){let rows=liveFiltered(key,arr,searchFields);return liveFilterBox(key,arr,fields,sortOptions)+table(rows,cols)}
+function wireLiveFilters(){document.querySelectorAll('[data-lf-field]').forEach(el=>{let fn=()=>{let k=el.dataset.lfKey,f=el.dataset.lfField;liveFilters[k]=liveFilters[k]||{};liveFilters[k][f]=el.value};el.onchange=fn;if(el.tagName==='INPUT')el.onkeydown=e=>{if(e.key==='Enter'){fn();render()}}});document.querySelectorAll('[data-lf-apply]').forEach(b=>b.onclick=()=>{document.querySelectorAll(`[data-lf-key="${b.dataset.lfApply}"]`).forEach(el=>{if(el.dataset.lfField){liveFilters[b.dataset.lfApply][el.dataset.lfField]=el.value}});render()});document.querySelectorAll('[data-lf-reset]').forEach(b=>b.onclick=()=>{let k=b.dataset.lfReset;for(let x in liveFilters[k])liveFilters[k][x]=(x==='sort'?liveFilters[k][x]:'');render()});}
 
-function renderIssues() {
-  const rows = state.issues.map((i, idx) => `
-    <tr>
-      <td>${escapeHTML(i.priority)}</td>
-      <td>${escapeHTML(i.category)}</td>
-      <td>${escapeHTML(i.building)}</td>
-      <td>${escapeHTML(i.location)}</td>
-      <td>${escapeHTML(i.wo)}</td>
-      <td>${escapeHTML(i.status)}</td>
-      <td>${escapeHTML(issueAgeText(i))}</td>
-      <td>${escapeHTML(i.next)}</td>
-      <td>${escapeHTML(i.due)}</td>
-      <td>
-        <div class="row-actions">
-          <button class="ghost" onclick="copyIssue(${idx})">Copy</button>
-          <button class="ghost" onclick="emailIssue(${idx})">Email</button>
-          <button class="ghost" onclick="exportIssueTxt(${idx})">TXT</button>
-          <button class="ghost" onclick="closeIssue(${idx})">Close</button>
-          <button class="danger" onclick="deleteIssue(${idx})">Delete</button>
-        </div>
-      </td>
-    </tr>
-  `).join("");
-  app.innerHTML = `
-    <div class="notice"><b>No PII rule:</b> Do not enter resident names, personal phone numbers, personal emails, medical facts, disciplinary allegations, CAC/DBIDS data, or sensitive photos. Use official systems for official reporting.</div>
-    <div class="card">
-      <div class="kicker">No-PII Personal Tracker</div>
-      <div class="big">Track follow-up, not people.</div>
-      <p class="muted">New buttons let you copy an item, open a manual email draft, export one item as TXT, or generate a weekly snapshot. Nothing sends automatically.</p>
-      <form id="issueForm" class="form-grid">
-        <label>Date reported/observed<input name="reportedDate" type="date" value="${todayISO()}"></label>
-        <label>Official system<select name="officialSystem"><option>QSRMax/USMCMax</option><option>Phone / trouble desk</option><option>Email coordination</option><option>Observed / pending official request</option><option>Other approved process</option></select></label>
-        <label>Priority<select name="priority"><option>Routine</option><option>Urgent</option><option>Emergency</option><option>Trend</option></select></label>
-        <label>Urgency trigger<select name="trigger"><option>Routine</option><option>Safety</option><option>Habitability</option><option>Security</option><option>Sanitation</option><option>Environmental</option><option>Commander interest</option><option>Recurring issue</option></select></label>
-        <label>Category<select name="category">${["HVAC","Plumbing/Water","Electrical/Power","Trash/Sanitation","Mold/Moisture","Pest","Laundry/Appliance","Security/Locks","Fire/Life Safety","Typhoon/Weather","Other"].map(x=>`<option>${x}</option>`).join("")}</select></label>
-        <label>Location type<select name="locationType"><option>Room</option><option>Common area</option><option>Exterior</option><option>Laundry</option><option>Trash area</option><option>Mechanical/utility</option><option>Stairwell/hallway</option><option>Other</option></select></label>
-        <label>Building<input name="building" type="text" placeholder="Building number only"></label>
-        <label>General location<input name="location" type="text" placeholder="Common area, floor, exterior, or room number if authorized"></label>
-        <label>Issue source<select name="source"><option>Observed by BM</option><option>Resident reported through official process</option><option>Unit POC</option><option>Inspection</option><option>Contractor/vendor</option><option>ISN leadership</option><option>Other</option></select></label>
-        <label>Owner / next agency<select name="owner"><option>Unknown / determine owner</option><option>ISN</option><option>Public Works / facilities</option><option>UH / Housing</option><option>Contractor/vendor</option><option>Unit command</option><option>PMO / Fire / Emergency</option><option>Environmental / Safety</option></select></label>
-        <label>Official request / WO #<input name="wo" type="text" placeholder="QSRMax/USMCMax or local WO number"></label>
-        <label>Status<select name="status"><option>Open</option><option>Waiting on owner</option><option>Pending access</option><option>Pending parts</option><option>Escalated</option><option>Closed</option></select></label>
-        <label>Access needed<select name="accessNeeded"><option>Unknown</option><option>No</option><option>Yes - coordinate through approved process</option></select></label>
-        <label>Recurring issue<select name="recurring"><option>No</option><option>Yes</option><option>Unknown</option></select></label>
-        <label>Closure verified<select name="verified"><option>No</option><option>Yes</option><option>Not applicable</option></select></label>
-        <label>Resolved/closed date<input name="closedDate" type="date"></label>
-        <label>Follow-up date<input name="due" type="date"></label>
-        <label class="full">Next action<input name="next" type="text" placeholder="The next concrete follow-up"></label>
-        <label class="full">Notes, no PII<textarea name="notes" placeholder="Facts only. No names, phone numbers, medical info, disciplinary allegations, or personal details."></textarea></label>
-        <div class="full toolbar"><button type="submit">Add Item</button><button type="button" class="ghost" id="copyWeekly">Copy Weekly Snapshot</button><button type="button" class="ghost" id="emailWeekly">Prepare Weekly Email</button><button type="button" class="ghost" id="exportWeekly">Export Weekly TXT</button><button type="button" class="ghost" id="exportIssues">Export JSON</button><button type="button" class="ghost" id="importIssues">Import JSON</button><button type="button" class="danger" id="clearIssues">Clear All</button></div>
-      </form>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>Issue Log</h2>
-      <div class="table-wrap"><table><thead><tr><th>Priority</th><th>Category</th><th>Building</th><th>Location</th><th>WO #</th><th>Status</th><th>Age/Resolved</th><th>Next Action</th><th>Follow-up</th><th>Actions</th></tr></thead><tbody>${rows || `<tr><td colspan="10">No local items yet.</td></tr>`}</tbody></table></div>
-    </div>
-  `;
-  qs("#issueForm").addEventListener("submit", e => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const item = Object.fromEntries(fd.entries());
-    item.created = new Date().toISOString();
-    if ((item.status || "").toLowerCase() === "closed") {
-      item.closedDate = item.closedDate || todayISO();
-      item.closedAt = new Date(`${item.closedDate}T12:00:00`).toISOString();
-    }
-    state.issues.unshift(item);
-    saveState();
-    renderIssues();
-  });
-  qs("#copyWeekly").addEventListener("click", () => copyText(weeklySnapshotText(), "Weekly snapshot"));
-  qs("#emailWeekly").addEventListener("click", () => prepareMail(`Building Manager Weekly Snapshot - ${todayISO()}`, weeklySnapshotText()));
-  qs("#exportWeekly").addEventListener("click", async () => { if (await requirePinForExport("export the weekly snapshot")) downloadText(`bm-weekly-snapshot-${todayISO()}.txt`, weeklySnapshotText()); });
-  qs("#exportIssues").addEventListener("click", exportData);
-  qs("#importIssues").addEventListener("click", importData);
-  qs("#clearIssues").addEventListener("click", () => {
-    if(confirm("Clear all local issue log items on this device?")) {
-      state.issues = [];
-      saveState();
-      renderIssues();
-    }
-  });
-}
-window.closeIssue = function(idx) {
-  state.issues[idx].status = "Closed";
-  state.issues[idx].closedDate = state.issues[idx].closedDate || todayISO();
-  state.issues[idx].closedAt = state.issues[idx].closedAt || new Date(`${state.issues[idx].closedDate}T12:00:00`).toISOString();
-  state.issues[idx].verified = state.issues[idx].verified || "No";
-  saveState();
-  renderIssues();
-}
-window.deleteIssue = function(idx) {
-  if(confirm("Delete this local item?")) {
-    state.issues.splice(idx,1);
-    saveState();
-    renderIssues();
-  }
-}
-window.copyIssue = function(idx) {
-  copyText(issueReportText(state.issues[idx]), "Issue update");
-}
-window.emailIssue = function(idx) {
-  const i = state.issues[idx];
-  prepareMail(`Building Manager Issue Update - ${issueTitle(i)}`, issueReportText(i));
-}
-window.exportIssueTxt = async function(idx) {
-  if (!(await requirePinForExport("export this issue record"))) return;
-  const i = state.issues[idx];
-  downloadText(`bm-issue-${slug(i.building)}-${slug(i.category)}-${todayISO()}.txt`, issueReportText(i));
-}
-function backupCounts() {
-  return {
-    issues: (state.issues || []).length,
-    openIssues: (state.issues || []).filter(i => i.status !== "Closed").length,
-    checklistMarks: Object.values(state.checklist || {}).filter(Boolean).length,
-    pocs: (state.pocs || []).length,
-    buildings: (state.buildings || []).length
-  };
-}
-function backupPayload() {
-  return {
-    app: "BM Battle Binder",
-    version: "1.6",
-    exportedAt: new Date().toISOString(),
-    storageKey,
-    counts: backupCounts(),
-    data: state
-  };
-}
-function downloadJSON(filename, obj) {
-  const blob = new Blob([JSON.stringify(obj, null, 2)], {type:"application/json"});
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-function backupFilename() {
-  const stamp = new Date().toISOString().replace(/[:]/g,"-").replace(/\..+/,"");
-  return `bm-battle-binder-full-backup-${stamp}.json`;
-}
-async function exportFullBackup() {
-  if (!(await requirePinForExport("download a full backup"))) return;
-  const now = new Date().toISOString();
-  state.settings.lastBackupAt = now;
-  state.settings.lastBackupPromptAt = now;
-  saveState();
-  downloadJSON(backupFilename(), backupPayload());
-  alert("Full backup downloaded. Save the JSON file somewhere safe before moving to another computer/browser.");
-}
-async function exportData() {
-  await exportFullBackup();
-}
-async function importData() {
-  if (isPinConfigured() && !(await pinModal("Enter your PIN before restoring backup data.", "Restore Protection"))) return;
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = "application/json";
-  input.onchange = async () => {
-    const file = input.files[0];
-    if(!file) return;
-    const text = await file.text();
-    try {
-      const imported = JSON.parse(text);
-      const importedData = imported.data || imported;
-      const normalized = normalizeState(importedData);
-      if(!confirm("Restore will replace local app data on this device/browser. Continue?")) return;
-      Object.keys(state).forEach(k => delete state[k]);
-      Object.assign(state, normalized);
-      state.settings.lastBackupPromptAt = new Date().toISOString();
-      saveState();
-      render();
-      alert("Backup restored on this device/browser.");
-    } catch(e) {
-      alert("Restore failed. File was not valid JSON or not a BM Battle Binder backup.");
-    }
-  };
-  input.click();
-}
+function workOrderTable(){let base=state.workOrders||[];let rows=liveFiltered('workOrders',base,['date','building','area','number','category','status','next','notes']);if(!base.length)return'<p class="muted">No work orders yet.</p>';let cols=['date','building','area','number','category','status','next','notes'];return liveFilterBox('workOrders',base,['status','building','category'],[['dateDesc','Newest date'],['dateAsc','Oldest date'],['status','Status'],['building','Building/area']])+`<div class="tablewrap"><table><thead><tr>${cols.map(c=>`<th>${esc(title(c))}</th>`).join('')}<th>Actions</th></tr></thead><tbody>${rows.length?rows.map((r)=>`<tr>${cols.map(c=>`<td>${esc(r[c]||'')}</td>`).join('')}<td class="actions"><button class="btn" data-edit-wo="${r.__idx}">Edit</button><button class="btn good" data-close-wo="${r.__idx}">Close</button><button class="btn danger" data-delete-wo="${r.__idx}">Delete</button></td></tr>`).join(''):`<tr><td colspan="${cols.length+1}"><span class="muted">No records match current filters.</span></td></tr>`}</tbody></table></div>`}
+function table(arr,cols){if(!arr||!arr.length)return'<p class="muted">No records yet.</p>';return `<div class="tablewrap"><table><thead><tr>${cols.map(c=>`<th>${esc(title(c))}</th>`).join('')}</tr></thead><tbody>${arr.map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c]||'')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
+function morningText(){let m=morningMetrics();return `MORNING ACCOUNTABILITY SNAPSHOT
+Roster loaded: ${m.rosterCount}
+Assigned: ${m.assigned}
+Unassigned: ${m.unassigned}
+Available beds: ${vacantBeds()}
+Female roster: ${m.femaleRoster}
+Female assigned: ${m.female}
+Roster by rank: ${JSON.stringify(m.rosterByRank)}
+Roster by sex: ${JSON.stringify(m.rosterBySex)}
+Roster by section: ${JSON.stringify(m.rosterBySection)}
+Assigned by rank: ${JSON.stringify(m.byRank)}
+Assigned by sex: ${JSON.stringify(m.bySex)}
+Assigned by section: ${JSON.stringify(m.bySection)}`} function residentText(){let g=state.residentGuide;return `RESIDENT GUIDE\nMaintenance: ${g.maintenanceLink}\n\nTrash:\n${g.trashRules}\n\nRecycling:\n${g.recyclingRules}\n\nBulk Trash:\n${g.bulkTrash}\n\nPolice Call:\n${g.policeCall}`} function csv(arr){if(!arr.length)return'';let keys=Object.keys(arr[0]);return keys.join(',')+'\n'+arr.map(r=>keys.map(k=>'"'+String(r[k]||'').replace(/"/g,'""')+'"').join(',')).join('\n')} function download(n,t){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/plain'}));a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)} function copy(t){navigator.clipboard&&navigator.clipboard.writeText(t).then(()=>alert('Copied.')).catch(()=>prompt('Copy manually',t))} function backup(){download('bm-battle-binder-v2-9-1-backup-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',JSON.stringify({version:'2.9.1',state},null,2))} function applySettings(){document.documentElement.style.setProperty('--fs',(state.settings.fontSize||20)+'px')}
+
+function requirePinAction(label,fn){ if(!state.settings.pinEnabled){ if(!confirm(label+'\n\nPIN is not enabled. Continue anyway?'))return; fn(); return;} let p=prompt(label+'\n\nEnter PIN to continue:'); if(p===state.settings.pin)fn(); else alert('Incorrect PIN. Export/print blocked.'); }
+function secureDownload(name,text){requirePinAction('Sensitive export/download requested',()=>download(name,text))}
+function build5WText(){return `5W / INCIDENT QUICK REPORT\nGenerated: ${new Date().toLocaleString()}\nCategory: ${val('iw_cat')}\nWhen: ${val('iw_when')}\nWhere: ${val('iw_where')}\nWho: ${val('iw_who')}\nWhat: ${val('iw_what')}\nWhy/known cause: ${val('iw_why')}\nHow discovered/reported: ${val('iw_how')}\nActions taken: ${val('iw_actions')}\nAssistance required: ${val('iw_assist')}\nNotifications made: ${val('iw_notified')}\n\nOPREP-3/SIR NOTE: This is an initial fact-gathering aid only. Commanders/SDO/S-3 must determine official OPREP-3/SIR reporting requirements under command SOP and MCO 3504.2A.`}
+function save5WRecord(){state.incidents.unshift({date:today(),category:val('iw_cat'),when:val('iw_when'),where:val('iw_where'),who:val('iw_who'),what:val('iw_what'),why:val('iw_why'),how:val('iw_how'),actions:val('iw_actions'),assist:val('iw_assist'),notified:val('iw_notified'),text:val('fiveWOut')||build5WText()});save();render()}
+async function keyFromPass(pass,salt){let enc=new TextEncoder();let material=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:150000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+function b64(buf){return btoa(String.fromCharCode(...new Uint8Array(buf)))} function unb64(s){let bin=atob(s);let a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return a.buffer}
+async function encryptedBackup(){let pass=val('backupPass'); if(!pass){alert('Enter a passphrase first.');return} await new Promise(res=>requirePinAction('Encrypted backup requested',res)); let salt=crypto.getRandomValues(new Uint8Array(16));let iv=crypto.getRandomValues(new Uint8Array(12));let key=await keyFromPass(pass,salt);let plain=new TextEncoder().encode(JSON.stringify({version:'2.9.1',state},null,2));let ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain);download('bm-battle-binder-v2-5-encrypted-backup.json',JSON.stringify({app:'BM Battle Binder',version:'2.5',encrypted:true,kdf:'PBKDF2-SHA256-150000',alg:'AES-GCM',salt:b64(salt),iv:b64(ct?iv:iv),ciphertext:b64(ct)},null,2))}
+async function restoreEncrypted(file){if(!file)return;let pass=val('backupPass'); if(!pass){alert('Enter the passphrase first.');return}let txt=await file.text();try{let o=JSON.parse(txt);let key=await keyFromPass(pass,new Uint8Array(unb64(o.salt)));let pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(unb64(o.iv))},key,unb64(o.ciphertext));let obj=JSON.parse(new TextDecoder().decode(pt));state=merge(ds(),obj.state||obj);save();render();alert('Encrypted restore complete.')}catch(e){alert('Encrypted restore failed. Wrong passphrase or damaged file.')}}
 
 
-function csvEscape(v) {
-  const text = String(v ?? "");
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-function rowsToCSV(headers, rows) {
-  return [headers.map(csvEscape).join(","), ...rows.map(r => headers.map(h => csvEscape(r[h] || "")).join(","))].join("\n");
-}
-function pocLine(p, idx) {
-  return `${idx+1}. [${cleanLine(p.chain)}] ${cleanLine(p.role)} | ${cleanLine(p.name)} | ${cleanLine(p.organization)} | Loc: ${cleanLine(p.location)} | Email: ${cleanLine(p.email)} | Phone: ${cleanLine(p.phone)} | Duty: ${cleanLine(p.dutyPhone)} | Notes: ${cleanLine(p.notes, "None")}`;
-}
-function buildingLine(b, idx) {
-  return `${idx+1}. Bldg ${cleanLine(b.number)} | Camp/Base: ${cleanLine(b.camp)} | Unit: ${cleanLine(b.unit)} | Location: ${cleanLine(b.location)} | Grid/Map: ${cleanLine(b.grid)} | Floors: ${cleanLine(b.floors)} | Rooms: ${cleanLine(b.rooms)} | POCs: ${cleanLine(b.pocs)} | Notes: ${cleanLine(b.notes, "None")}`;
-}
-function pocDirectoryText() {
-  const pocs = state.pocs || [];
-  const grouped = ["ISN", "Command", "Support / External", "Other"].map(chain => {
-    const items = pocs.filter(p => (p.chain || "Other") === chain);
-    return `${chain} POCs:\n${items.length ? items.map(pocLine).join("\n") : "None entered."}`;
-  }).join("\n\n");
-  return `Building Manager POC Directory\nDate: ${todayISO()}\n\n${grouped}\n\nPrivacy note: Store work-related contacts only. Do not enter resident personal information.`;
-}
-function buildingDirectoryText() {
-  const buildings = state.buildings || [];
-  return `Building Manager Building Master List\nDate: ${todayISO()}\n\n${buildings.length ? buildings.map(buildingLine).join("\n") : "No buildings entered."}\n\nNote: Grid/map entries are local working references for your personal binder. Verify official grids/locations with local maps/SOPs.`;
-}
-function masterDirectoryText() {
-  return `${pocDirectoryText()}\n\n----------------------------------------\n\n${buildingDirectoryText()}`;
-}
-async function exportPOCCSV() {
-  if (!(await requirePinForExport("export the POC directory"))) return;
-  const headers = ["chain","role","name","organization","location","email","phone","dutyPhone","notes"];
-  downloadText(`bm-poc-directory-${todayISO()}.csv`, rowsToCSV(headers, state.pocs || []));
-}
-async function exportBuildingCSV() {
-  if (!(await requirePinForExport("export the building list"))) return;
-  const headers = ["number","camp","unit","location","grid","floors","rooms","pocs","notes"];
-  downloadText(`bm-building-list-${todayISO()}.csv`, rowsToCSV(headers, state.buildings || []));
-}
-function renderDirectory() {
-  const pocs = state.pocs || [];
-  const buildings = state.buildings || [];
-  const pocRows = pocs.map((p, idx) => `
-    <tr>
-      <td>${escapeHTML(p.chain)}</td>
-      <td>${escapeHTML(p.role)}</td>
-      <td>${escapeHTML(p.name)}</td>
-      <td>${escapeHTML(p.organization)}</td>
-      <td>${escapeHTML(p.location)}</td>
-      <td>${p.email ? `<a href="mailto:${escapeHTML(p.email)}">${escapeHTML(p.email)}</a>` : ""}</td>
-      <td>${p.phone ? `<a href="tel:${escapeHTML(p.phone)}">${escapeHTML(p.phone)}</a>` : ""}</td>
-      <td>${p.dutyPhone ? `<a href="tel:${escapeHTML(p.dutyPhone)}">${escapeHTML(p.dutyPhone)}</a>` : ""}</td>
-      <td><div class="row-actions"><button class="ghost" onclick="copyPOC(${idx})">Copy</button><button class="danger" onclick="deletePOC(${idx})">Delete</button></div></td>
-    </tr>
-  `).join("");
-  const buildingRows = buildings.map((b, idx) => `
-    <tr>
-      <td>${escapeHTML(b.number)}</td>
-      <td>${escapeHTML(b.camp)}</td>
-      <td>${escapeHTML(b.unit)}</td>
-      <td>${escapeHTML(b.location)}</td>
-      <td>${escapeHTML(b.grid)}</td>
-      <td>${escapeHTML(b.floors)}</td>
-      <td>${escapeHTML(b.rooms)}</td>
-      <td>${escapeHTML(b.pocs)}</td>
-      <td><div class="row-actions"><button class="ghost" onclick="copyBuilding(${idx})">Copy</button><button class="danger" onclick="deleteBuilding(${idx})">Delete</button></div></td>
-    </tr>
-  `).join("");
-  app.innerHTML = `
-    <div class="notice"><b>Local-only directory:</b> Store work-related POCs and building master data only. Do not enter resident names, personal resident contact info, medical details, disciplinary allegations, CAC/DBIDS data, or sensitive security details.</div>
-    <div class="grid two">
-      <div class="card">
-        <div class="kicker">POCs & Buildings</div>
-        <div class="big">${pocs.length} POCs · ${buildings.length} buildings</div>
-        <p class="muted">Use this as your master contact/location directory for ISN chain, command chain, duty desks, and assigned buildings.</p>
-        <div class="toolbar">
-          <button class="ghost" id="copyDirectory">Copy All</button>
-          <button class="ghost" id="exportDirectoryTxt">Export All TXT</button>
-          <button class="ghost" id="exportPocCsv">Export POCs CSV</button>
-          <button class="ghost" id="exportBuildingCsv">Export Buildings CSV</button>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Suggested command roles</h2>
-        <p class="muted">CO, XO, SgtMaj, 1stSgt, Company Gunny, OOD, SDO, Barracks NCO, S-4/facilities, duty hut.</p>
-        <p class="muted">Suggested ISN roles: Lead BM, Asset Property Manager, Deputy PM, PM, HR/recruiter, FSO/security.</p>
-      </div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>Add POC</h2>
-      <form id="pocForm" class="form-grid">
-        <label>Chain<select name="chain"><option>ISN</option><option>Command</option><option>Support / External</option><option>Other</option></select></label>
-        <label>Role / billet<select name="role"><option>Lead Building Manager</option><option>Asset Property Manager</option><option>Deputy Project Manager</option><option>Project Manager</option><option>Recruiter / HR</option><option>FSO / Security</option><option>Commanding Officer</option><option>Executive Officer</option><option>Sergeant Major</option><option>First Sergeant</option><option>Company Gunny</option><option>OOD</option><option>SDO</option><option>Barracks NCO</option><option>S-4 / Facilities</option><option>Duty NCO/SNCO</option><option>Public Works / Facilities</option><option>Fire / Safety</option><option>PMO</option><option>Other</option></select></label>
-        <label>Name<input name="name" type="text" placeholder="Work POC name"></label>
-        <label>Organization / unit<input name="organization" type="text" placeholder="ISN, Bn, Co, shop, section"></label>
-        <label>Location<input name="location" type="text" placeholder="Camp, building, office, duty hut"></label>
-        <label>Email<input name="email" type="email" placeholder="work email"></label>
-        <label>Phone<input name="phone" type="text" placeholder="work phone"></label>
-        <label>Duty phone<input name="dutyPhone" type="text" placeholder="OOD/SDO/duty hut if applicable"></label>
-        <label class="full">Notes<textarea name="notes" placeholder="Hours, preferred contact method, escalation notes. No resident PII."></textarea></label>
-        <div class="full toolbar"><button type="submit">Add POC</button><button type="button" class="ghost" id="clearPocs">Clear POCs</button></div>
-      </form>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>POC Directory</h2>
-      <div class="table-wrap"><table><thead><tr><th>Chain</th><th>Role</th><th>Name</th><th>Organization</th><th>Location</th><th>Email</th><th>Phone</th><th>Duty</th><th>Actions</th></tr></thead><tbody>${pocRows || `<tr><td colspan="9">No POCs entered yet.</td></tr>`}</tbody></table></div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>Add Managed Building</h2>
-      <form id="buildingForm" class="form-grid">
-        <label>Building number<input name="number" type="text" placeholder="Bldg number"></label>
-        <label>Camp / base<input name="camp" type="text" placeholder="Camp Foster, Courtney, Hansen, etc."></label>
-        <label>Assigned unit<input name="unit" type="text" placeholder="Bn / Company / tenant unit"></label>
-        <label>Location description<input name="location" type="text" placeholder="Near..., street, area, landmark"></label>
-        <label>Grid / map reference<input name="grid" type="text" placeholder="Grid, map pin, Plus Code, MGRS, or local map note"></label>
-        <label>Floors<input name="floors" type="text" placeholder="Example: 3"></label>
-        <label>Rooms<input name="rooms" type="text" placeholder="Approx. room count"></label>
-        <label>Primary POCs<input name="pocs" type="text" placeholder="Unit POC / barracks NCO / ISN lead"></label>
-        <label class="full">Building notes<textarea name="notes" placeholder="Known chronic issues, trash point, laundry location, access notes, risks. No resident PII."></textarea></label>
-        <div class="full toolbar"><button type="submit">Add Building</button><button type="button" class="ghost" id="clearBuildings">Clear Buildings</button></div>
-      </form>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>Managed Buildings</h2>
-      <div class="table-wrap"><table><thead><tr><th>Bldg</th><th>Camp/Base</th><th>Unit</th><th>Location</th><th>Grid/Map</th><th>Floors</th><th>Rooms</th><th>POCs</th><th>Actions</th></tr></thead><tbody>${buildingRows || `<tr><td colspan="9">No buildings entered yet.</td></tr>`}</tbody></table></div>
-    </div>
-  `;
-  qs("#pocForm").addEventListener("submit", e => {
-    e.preventDefault();
-    const item = Object.fromEntries(new FormData(e.target).entries());
-    item.created = new Date().toISOString();
-    state.pocs.push(item);
-    saveState();
-    renderDirectory();
-  });
-  qs("#buildingForm").addEventListener("submit", e => {
-    e.preventDefault();
-    const item = Object.fromEntries(new FormData(e.target).entries());
-    item.created = new Date().toISOString();
-    state.buildings.push(item);
-    saveState();
-    renderDirectory();
-  });
-  qs("#copyDirectory").addEventListener("click", () => copyText(masterDirectoryText(), "POC/building directory"));
-  qs("#exportDirectoryTxt").addEventListener("click", async () => { if (await requirePinForExport("export the POC/building directory")) downloadText(`bm-directory-${todayISO()}.txt`, masterDirectoryText()); });
-  qs("#exportPocCsv").addEventListener("click", exportPOCCSV);
-  qs("#exportBuildingCsv").addEventListener("click", exportBuildingCSV);
-  qs("#clearPocs").addEventListener("click", () => { if(confirm("Clear all POCs on this device?")) { state.pocs = []; saveState(); renderDirectory(); }});
-  qs("#clearBuildings").addEventListener("click", () => { if(confirm("Clear all buildings on this device?")) { state.buildings = []; saveState(); renderDirectory(); }});
-}
-window.copyPOC = function(idx) { copyText(pocLine(state.pocs[idx], idx), "POC"); }
-window.deletePOC = function(idx) { if(confirm("Delete this POC?")) { state.pocs.splice(idx,1); saveState(); renderDirectory(); }}
-window.copyBuilding = function(idx) { copyText(buildingLine(state.buildings[idx], idx), "Building record"); }
-window.deleteBuilding = function(idx) { if(confirm("Delete this building?")) { state.buildings.splice(idx,1); saveState(); renderDirectory(); }}
+function openSettings(){document.getElementById('settingsBody').innerHTML=settings();document.getElementById('settingsModal').classList.remove('hidden');wire()}
+function closeSettings(){document.getElementById('settingsModal').classList.add('hidden')}
 
-function statusFromStats(stats) {
-  if (stats.urgent.some(i => i.priority === "Emergency") || stats.aging30.length) return "Red";
-  if (stats.urgent.length || stats.aging14.length) return "Amber";
-  return "Green";
-}
-function defaultBuildingsCovered() {
-  const nums = (state.buildings || []).map(b => b.number).filter(Boolean);
-  return nums.length ? nums.map(n => `Bldg ${n}`).join(", ") : "Not specified";
-}
-function issueBriefLine(i, idx) {
-  return `${idx+1}. ${issueTitle(i)} | ${cleanLine(i.priority)} | ${cleanLine(i.status)} | Age: ${issueAgeText(i)} | WO: ${cleanLine(i.wo)} | Next: ${cleanLine(i.next, "None entered")}`;
-}
-function commanderBriefText(f={}) {
-  const stats = workOrderStats();
-  const status = f.status || statusFromStats(stats);
-  const selectedTop = [...stats.urgent, ...stats.aging14, ...stats.open].filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 5);
-  const agedLines = stats.aging14.length ? stats.aging14.map(issueBriefLine).join("\n") : "None identified in the local tracker.";
-  const topLines = selectedTop.length ? selectedTop.map(issueBriefLine).join("\n") : "No open local tracker items.";
-  const completedLines = stats.closed.slice(0, 10).map((i, idx) => `${idx+1}. ${issueTitle(i)} | ${issueAgeText(i)} | Closed: ${cleanLine(itemClosedDate(i))} | WO: ${cleanLine(i.wo)}`).join("\n") || "No completed local tracker items.";
-  return `Building Manager Commander / ISN Update
-Date: ${f.date || todayISO()}
-Audience: ${f.audience || "ISN chain / Command leadership"}
-Buildings covered: ${f.buildings || defaultBuildingsCovered()}
-Overall status: ${status}
-Official system: ${state.settings?.officialSystem || "QSRMax/USMCMax"}
+function wire(){wireLiveFilters();document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{active=b.dataset.go;render()}); by('fontMinus',()=>{}); let gs=document.getElementById('quickSearch'); if(gs)gs.oninput=()=>{document.getElementById('quickResults').innerHTML=searchAll(gs.value)}; let gf=document.getElementById('guideSearch'); if(gf)gf.oninput=()=>{qGuide=gf.value;render()}; document.querySelectorAll('[data-acct]').forEach(b=>b.onclick=()=>{acctSub=b.dataset.acct;render()}); document.querySelectorAll('[data-inv]').forEach(b=>b.onclick=()=>{invSub=b.dataset.inv;render()}); document.querySelectorAll('[data-ops]').forEach(b=>b.onclick=()=>{opSub=b.dataset.ops;render()}); document.querySelectorAll('[data-copytext]').forEach(b=>b.onclick=()=>copy(b.dataset.copytext)); document.querySelectorAll('.opchk').forEach(c=>c.onchange=()=>{state.ops[c.dataset.k]=state.ops[c.dataset.k]||{};state.ops[c.dataset.k][c.dataset.i]=c.checked;save();render()}); document.querySelectorAll('[data-clearop]').forEach(b=>b.onclick=()=>{state.ops[b.dataset.clearop]={};save();render()}); by('copyMorningOps',()=>copy(morningOpsText())); by('saveMorningOps',()=>saveOpsSnapshot('morning',morningOpsText())); by('copyCloseoutOps',()=>copy(closeoutText())); by('saveCloseoutOps',()=>saveOpsSnapshot('closeout',closeoutText())); by('saveFieldAction',()=>{state.dailyLogs=state.dailyLogs||[];state.dailyLogs.unshift({date:today(),type:'field',building:val('fa_bldg'),area:val('fa_area'),actionType:val('fa_type'),workOrder:val('fa_wo'),severity:val('fa_sev'),owner:val('fa_owner'),done:val('fa_done'),nextAction:val('fa_next'),followUp:val('fa_follow'),commandVisibility:val('fa_cmd'),ccirTrigger:val('fa_ccir'),inventoryImpact:val('fa_inv')});save();render()}); by('addWO',()=>{let rec=ensureWorkOrderNumber({date:val('wo_date')||today(),building:val('wo_bldg'),area:val('wo_area'),number:val('wo_num'),category:val('wo_cat'),status:val('wo_status'),next:val('wo_next'),notes:val('wo_notes')}); if(woEditIndex!==null&&(state.workOrders||[])[woEditIndex]){state.workOrders[woEditIndex]=merge(state.workOrders[woEditIndex],rec);woEditIndex=null;}else{state.workOrders.unshift(rec);}save();render()}); by('cancelWOEdit',()=>{woEditIndex=null;render()});
+let rf=document.getElementById('rosterFile'); if(rf)rf.onchange=e=>{let f=e.target.files[0]; if(!f)return; let r=new FileReader(); r.onload=()=>{document.getElementById('rosterPaste').value=r.result}; r.readAsText(f)}; by('parseRoster',()=>{rosterPreview=previewRoster(val('rosterPaste'));previewFilters.roster={q:'',status:'',building:'',unitName:'',company:'',platoon:'',workSection:'',sex:'',rankGroup:'',sort:'last'};renderRosterPreview();}); by('commitRoster',()=>{if(!rosterPreview.length){let raw=val('rosterPaste');rosterPreview=previewRoster(raw).filter(x=>x.edipi||x.last||x.first||x.rank||x.unitName||x.workSection);}rosterPreview=filteredRosterPreview();let n=rosterPreview.length;if(!n){alert('0 roster records imported. No usable roster rows were detected. Use a CSV file, not the ZIP/XLSX, and make sure it has a header row such as EDIPI,Rank,Pay Grade,Last,MI,First,UIC,RUC,MCC,Unit Name,Company,Platoon,Work Section,Camp,Camp UIC,Sex,Building,Room,Bed.');return;}state.marines.push(...rosterPreview);rosterPreview=[];save();active='accountability';acctSub='morning';render();let assignedFromRoster=state.marines.filter(m=>m.building||m.room||m.bed).length;alert(n+' roster records imported. '+assignedFromRoster+' roster records include building/room/bed data and now count as assigned. Use Accountability > Reassign to move Marines later.');}); by('clearRosterPreview',()=>{rosterPreview=[];render()}); by('exportRoster',()=>secureDownload('marine-roster.csv',csv(state.marines))); if(document.getElementById('rosterPreview')&&rosterPreview.length)renderRosterPreview(); by('addUnitOption',()=>{let u=val('unitAdd'); if(u){state.units.push(u);save();render()}});
+let wof=document.getElementById('woFile'); if(wof)wof.onchange=e=>{let f=e.target.files[0]; if(!f)return; let r=new FileReader(); r.onload=()=>{document.getElementById('woPaste').value=r.result}; r.readAsText(f)}; by('parseWO',()=>{woPreview=previewWorkOrders(val('woPaste'));previewFilters.wo={q:'',status:'',building:'',category:'',sort:'dateDesc'};renderWOPreview();}); by('commitWO',()=>{woPreview=filteredWOPreview();let n=woPreview.length;woPreview=woPreview.map(x=>ensureWorkOrderNumber(x));state.workOrders.push(...woPreview);woPreview=[];save();active='dashboard';render();alert(n+' work orders imported. Dashboard and Daily Ops now include them.');}); by('clearWOPreview',()=>{woPreview=[];render()}); if(document.getElementById('woPreview')&&woPreview.length)renderWOPreview(); document.querySelectorAll('[data-edit-wo]').forEach(btn=>btn.onclick=()=>{woEditIndex=Number(btn.dataset.editWo);render()}); document.querySelectorAll('[data-close-wo]').forEach(btn=>btn.onclick=()=>{let i=Number(btn.dataset.closeWo);let r=(state.workOrders||[])[i];if(!r)return;r.status='Closed';r.closedDate=today();r.next=r.next||'Closed / verify closure';save();render()}); document.querySelectorAll('[data-delete-wo]').forEach(btn=>btn.onclick=()=>{let i=Number(btn.dataset.deleteWo);let r=(state.workOrders||[])[i];if(!r)return;if(confirm('Delete work order '+(r.number||'(no WO #)')+'? This cannot be undone.')){state.workOrders.splice(i,1); if(woEditIndex===i)woEditIndex=null; save();render()}});
+let cf=document.getElementById('ccirFile'); if(cf)cf.onchange=e=>{let f=e.target.files[0]; if(!f)return; let r=new FileReader(); r.onload=()=>{document.getElementById('ccirPaste').value=r.result}; r.readAsText(f)}; by('parseCCIR',()=>{ccirPreview=previewCCIRs(val('ccirPaste'));document.getElementById('ccirPreview').innerHTML='<h3>Preview</h3>'+table(ccirPreview,['category','trigger','notify','urgency','oprep','info','notes'])}); by('commitCCIR',()=>{let n=ccirPreview.length;state.ccirs.push(...ccirPreview);ccirPreview=[];save();active='ccir';render();alert(n+' CCIR triggers imported.');}); by('clearCCIRPreview',()=>{ccirPreview=[];render()});
 
-BLUF:
-${f.bluf || `Current local tracker picture: ${stats.open.length} open item(s), ${stats.closed.length} completed item(s), ${stats.aging14.length} aged 14+ day item(s), average completed resolution ${stats.avgResolutionText}.`}
 
-Work order / discrepancy picture from local tracker:
-- Current/open work orders: ${stats.open.length}
-- Completed/closed work orders: ${stats.closed.length}
-- Emergency/Urgent open items: ${stats.urgent.length}
-- Aged 14+ days: ${stats.aging14.length}
-- Aged 30+ days: ${stats.aging30.length}
-- Average days to resolve completed items: ${stats.avgResolutionText}
+let bf=document.getElementById('buildingFile'); if(bf)bf.onchange=e=>{let f=e.target.files[0]; if(!f)return; let r=new FileReader(); r.onload=()=>{let p=document.getElementById('buildingPaste'); if(p)p.value=r.result}; r.readAsText(f)}; by('parseBuildings',()=>{buildingPreview=previewBuildingSetup(val('buildingPaste'));let el=document.getElementById('buildingPreview'); if(el)el.innerHTML='<h3>Preview</h3>'+table(buildingPreview,['building','camp','floors','wings','roomsPerWingFloor','bedsPerRoom','totalCapacity','unavailableBeds','unit','rules','notes'])}); by('commitBuildings',()=>{if(!buildingPreview||!buildingPreview.length)buildingPreview=previewBuildingSetup(val('buildingPaste'));let count=0;(buildingPreview||[]).forEach(r=>{if(upsertBuildingSetup(r,true))count++;}); let totalRooms=(buildingPreview||[]).reduce((a,r)=>a+(numField(r.floors,0)*wingList(r.wings).length*numField(r.roomsPerWingFloor,0)),0); buildingPreview=[];save();acctSub='setup';active='accountability';render();alert(count+' building records imported/updated. '+totalRooms+' room records generated from floor/wing layout.');}); by('clearBuildingPreview',()=>{buildingPreview=[];render()}); by('saveBuildingSetup',()=>{let r={building:val('bs_building'),camp:val('bs_camp'),floors:val('bs_floors'),wings:val('bs_wings'),roomsPerWingFloor:val('bs_rooms'),bedsPerRoom:val('bs_beds'),unavailableBeds:val('bs_offline'),unit:val('bs_unit'),rules:val('bs_rules'),notes:val('bs_notes'),status:'Active'};let total=numField(r.floors,0)*wingList(r.wings).length*numField(r.roomsPerWingFloor,0)*numField(r.bedsPerRoom,0);r.totalCapacity=String(total); if(!r.building){alert('Building is required.');return;} let madeRooms=numField(r.floors,0)*wingList(r.wings).length*numField(r.roomsPerWingFloor,0); if(confirm('Create/update '+r.building+' and generate '+madeRooms+' room records? Existing room-map records for this building will be replaced.')){upsertBuildingSetup(r,true);save();render();alert(r.building+' saved. '+madeRooms+' room records generated.')}}); by('clearBuildingSetup',()=>['bs_building','bs_camp','bs_floors','bs_wings','bs_rooms','bs_beds','bs_offline','bs_unit','bs_rules','bs_notes'].forEach(id=>{let e=document.getElementById(id);if(e)e.value=''})); by('deleteBuildingPackage',()=>{let b=val('bs_deleteSelect'); if(!b){alert('Select a building first.');return;} let impact=buildingImpactCounts(b); let rooms=(state.rooms||[]).filter(r=>String(r.building||'').trim()===b).length; let msg=`Delete setup package for ${b}?\n\nThis removes:\n- Building capacity record(s)\n- ${rooms} room-map records\n\nLinked data stays in place:\n- ${impact.assigned} assigned Marines/roster assignment records\n- ${impact.workOrders} work orders\n- ${impact.inventory} inventory records\n\nFor real operational buildings, Archive is safer. Continue?`; if(confirm(msg)&&confirm('Final confirmation: delete building setup package for '+b+'?')){state.buildings=(state.buildings||[]).filter(x=>String(x.building||'').trim()!==b);state.rooms=(state.rooms||[]).filter(x=>String(x.building||'').trim()!==b);save();render();}}); 
+by('addBuildingCap',()=>{let b=val('bc_building').trim();if(!b){alert('Enter a building number/name.');return}let i=(state.buildings||[]).findIndex(x=>String(x.building||'').trim()===b);let existing=i>=0?state.buildings[i]:{};let rec={building:b,camp:val('bc_camp'),totalCapacity:val('bc_total'),unavailableBeds:val('bc_offline'),unit:val('bc_unit'),rules:val('bc_rules'),notes:val('bc_notes'),status:existing.status||'Active'};if(i>=0)state.buildings[i]=rec;else state.buildings.unshift(rec);save();render()}); document.querySelectorAll('[data-edit-building]').forEach(btn=>btn.onclick=()=>{let r=(state.buildings||[])[btn.dataset.editBuilding]; if(!r)return; [['bc_building','building'],['bc_camp','camp'],['bc_total','totalCapacity'],['bc_offline','unavailableBeds'],['bc_unit','unit'],['bc_rules','rules'],['bc_notes','notes']].forEach(([id,k])=>{let e=document.getElementById(id); if(e)e.value=r[k]||''}); window.scrollTo({top:0,behavior:'smooth'});}); document.querySelectorAll('[data-archive-building]').forEach(btn=>btn.onclick=()=>{let r=(state.buildings||[])[btn.dataset.archiveBuilding]; if(!r)return;let c=buildingImpactCounts(r.building); if(confirm(`Archive building ${r.building}?
 
-Open items by category:
-${formatCounts(stats.byCategory)}
+This hides it from active dashboards, vacancy counts, room proposals, and command brief selector, but keeps history.
 
-Open items by building:
-${formatCounts(stats.byBuilding)}
+Linked records remain: ${c.assigned} assigned, ${c.workOrders} work orders, ${c.rooms} room-map records.`)){r.status='Archived';save();render()}}); document.querySelectorAll('[data-restore-building]').forEach(btn=>btn.onclick=()=>{let r=(state.buildings||[])[btn.dataset.restoreBuilding]; if(!r)return;r.status='Active';save();render()}); document.querySelectorAll('[data-delete-building]').forEach(btn=>btn.onclick=()=>{let i=Number(btn.dataset.deleteBuilding);let r=(state.buildings||[])[i]; if(!r)return;let c=buildingImpactCounts(r.building);let msg=`Delete building capacity record ${r.building}?
 
-Top current issues:
-${topLines}
+Linked data found:
+- Assigned/current occupants: ${c.assigned}
+- Roster records: ${c.roster}
+- Work orders: ${c.workOrders}
+- Room map records: ${c.rooms}
+- Inventory records: ${c.roomInventory+c.buildingInventory}
+- Turnover records: ${c.turnovers}
 
-Aged 14+ days:
-${agedLines}
+Delete removes only the capacity record, not linked data. Archive is safer. Continue?`; if(confirm(msg)&&confirm(`Final confirmation: permanently delete capacity record for ${r.building}?`)){state.buildings.splice(i,1);save();render()}}); by('clearBuildingCapForm',()=>['bc_building','bc_camp','bc_total','bc_offline','bc_unit','bc_rules','bc_notes'].forEach(id=>{let e=document.getElementById(id);if(e)e.value=''})); by('addRoom',()=>{state.rooms.unshift({building:val('rm_building'),room:val('rm_room'),capacity:val('rm_capacity'),floor:val('rm_floor'),wing:val('rm_wing'),sexRule:val('rm_sex'),rankRule:val('rm_rank'),section:val('rm_section'),notes:val('rm_notes')});save();render()}); let sm=document.getElementById('as_marine'); if(sm)sm.onchange=()=>{let m=state.marines[sm.value]; if(m){['edipi','last','first','rank','rankGroup','sex','building','room','bed'].forEach(k=>{let el=document.getElementById('as_'+k); if(el)el.value=m[k]||''}); let sec=document.getElementById('as_section'); if(sec)sec.value=m.workSection||m.section||''}}; by('fillMarine',()=>{let sm=document.getElementById('as_marine'); if(sm&&sm.value!=='')sm.onchange()}); by('proposeRoom',()=>{proposal=propose({sex:val('as_sex'),rankGroup:val('as_rankGroup'),section:val('as_section')});document.getElementById('proposalBox').innerHTML=proposalText()}); by('saveAssignment',()=>{let r=proposal||{};let rec={date:today(),building:val('as_building')||r.building||'',room:val('as_room')||r.room||'',bed:val('as_bed')||'',edipi:val('as_edipi'),last:val('as_last'),first:val('as_first'),rank:val('as_rank'),rankGroup:val('as_rankGroup'),sex:val('as_sex'),section:val('as_section'),status:val('as_status')};state.assignments.unshift(rec);let m=state.marines.find(x=>String(x.edipi||'').trim()===String(rec.edipi||'').trim());if(m){Object.assign(m,{building:rec.building,room:rec.room,bed:rec.bed,status:rec.status});}state.assignmentHistory=state.assignmentHistory||[];let inv=collectInventory('ci');let missing=inv.filter(x=>!x.present);state.assignmentHistory.unshift({date:today(),edipi:rec.edipi,rank:rec.rank,last:rec.last,first:rec.first,fromBuilding:'',fromRoom:'',fromBed:'',toBuilding:rec.building,toRoom:rec.room,toBed:rec.bed,reason:'Initial assignment / check-in',notes:missing.length?'Partial check-in: inventory missing/pending':''});state.checkRecords=state.checkRecords||[];state.checkRecords.unshift({date:today(),type:'Check-In',edipi:rec.edipi,rank:rec.rank,last:rec.last,first:rec.first,building:rec.building,room:rec.room,bed:rec.bed,status:missing.length?'Partial check-in - inventory issue':'Complete',reason:'Initial assignment',notes:val('ci_notes')});missing.forEach(x=>state.roomInventory.unshift({date:today(),building:rec.building,room:rec.room,item:x.item,expected:x.standardQty,present:x.issuedQty||'0',condition:'Missing / not issued',tag:'',notes:x.notes||'Missing during check-in'}));proposal=null;save();render()}); 
+let reSel=document.getElementById('re_marine'); if(reSel)reSel.onchange=()=>{let rows=currentAssignments();let m=rows[reSel.value]; if(m){['building','room','bed'].forEach(k=>{let el=document.getElementById('re_'+k); if(el)el.value=m[k]||''})}}; by('loadReassign',()=>{let re=document.getElementById('re_marine'); if(re&&re.value!=='')re.onchange()}); by('proposeReassign',()=>{let rows=currentAssignments();let re=document.getElementById('re_marine');let m=re&&re.value!==''?rows[re.value]:null;if(!m){alert('Select a Marine first.');return}let p=propose(m);let box=document.getElementById('reProposalBox'); if(p){document.getElementById('re_building').value=p.building||'';document.getElementById('re_room').value=p.room||'';document.getElementById('re_bed').value=''; if(box)box.innerHTML=`<div class="notice"><b>Proposed move:</b> Bldg ${esc(p.building)} Room ${esc(p.room)} — ${esc(p.reason)}</div>`}else if(box)box.innerHTML='<div class="notice warn">No available room match found from the room map.</div>'}); by('saveReassign',()=>{let rows=currentAssignments();let re=document.getElementById('re_marine');let m=re&&re.value!==''?rows[re.value]:null;if(!m){alert('Select a Marine first.');return}let nb=val('re_building'),nr=val('re_room'),nbed=val('re_bed');state.assignmentHistory=state.assignmentHistory||[];state.assignmentHistory.unshift({date:today(),edipi:m.edipi,rank:m.rank,last:m.last,first:m.first,fromBuilding:m.building||'',fromRoom:m.room||'',fromBed:m.bed||'',toBuilding:nb,toRoom:nr,toBed:nbed,reason:val('re_reason'),notes:val('re_notes')});let ed=String(m.edipi||'').trim();let marine=state.marines.find(x=>String(x.edipi||'').trim()===ed);if(marine){Object.assign(marine,{building:nb,room:nr,bed:nbed,status:'Assigned'});}state.assignments=(state.assignments||[]).filter(x=>String(x.edipi||'').trim()!==ed || isVacated(x.status));state.assignments.unshift({date:today(),building:nb,room:nr,bed:nbed,edipi:m.edipi,last:m.last,first:m.first,rank:m.rank,rankGroup:m.rankGroup,sex:m.sex,section:m.section||m.workSection,status:'Assigned'});save();render()});
+ by('exportMorning',()=>copy(morningText()));
 
-Recently completed / retained completed items:
-${completedLines}
+let sf=document.getElementById('stdInvFile'); if(sf)sf.onchange=e=>{let f=e.target.files[0]; if(!f)return; let r=new FileReader(); r.onload=()=>{document.getElementById('stdInvPaste').value=r.result}; r.readAsText(f)};
+by('previewStdInv',()=>{stdInvPreview=parseStandardInventory(val('stdInvPaste'));let e=document.getElementById('stdInvPreview'); if(e)e.innerHTML=table(stdInvPreview,['item','qty','category','notes'])});
+by('commitStdInv',()=>{if(!stdInvPreview.length)stdInvPreview=parseStandardInventory(val('stdInvPaste')); if(!stdInvPreview.length){alert('No inventory template rows detected. Use columns Item, Qty, Category, Notes.');return} state.standardInventory=stdInvPreview; stdInvPreview=[]; save(); render(); alert('Standard room inventory template loaded. It will feed Room Management check-in/check-out.')});
+by('downloadStdInvTemplate',()=>secureDownload('standard-room-inventory-template.csv','Item,Qty,Category,Notes\nBed frame,1,Room Furniture,Standard issue\nMattress,1,Room Furniture,Standard issue\nDesk,1,Room Furniture,Standard issue\nChair,1,Room Furniture,Standard issue\nWardrobe / wall locker,1,Room Furniture,Standard issue\nDresser,1,Room Furniture,Standard issue\nNightstand,1,Room Furniture,Standard issue\n'));
+by('downloadWOTemplate',()=>secureDownload('work-order-template.csv',csvTemplateWO()));
+document.querySelectorAll('[data-roommgmt]').forEach(b=>b.onclick=()=>{roomMgmtSub=b.dataset.roommgmt;render()});
+by('ci_all',()=>{document.querySelectorAll('.ci_present').forEach(x=>x.checked=true)}); by('ci_none',()=>{document.querySelectorAll('.ci_present').forEach(x=>x.checked=false)});
+by('printInventorySheet',()=>secureDownload('room-inventory-sheet-'+today()+'.txt',inventorySheetText(roomMgmtSub==='checkout'?'CHECK-OUT':'CHECK-IN')));
+by('saveCheckout',()=>{let rows=currentAssignments();let sel=document.getElementById('co_marine');let m=sel&&sel.value!==''?rows[sel.value]:null;if(!m){alert('Select a Marine first.');return}let ed=String(m.edipi||'').trim();state.assignmentHistory=state.assignmentHistory||[];state.assignmentHistory.unshift({date:val('co_date')||today(),edipi:m.edipi,rank:m.rank,last:m.last,first:m.first,fromBuilding:m.building||'',fromRoom:m.room||'',fromBed:m.bed||'',toBuilding:'',toRoom:'',toBed:'',reason:'Check-out: '+val('co_reason'),notes:val('co_notes')});state.checkRecords=state.checkRecords||[];state.checkRecords.unshift({date:val('co_date')||today(),type:'Check-Out',edipi:m.edipi,rank:m.rank,last:m.last,first:m.first,building:m.building,room:m.room,bed:m.bed,status:val('co_status'),reason:val('co_reason'),notes:val('co_notes')});let marine=state.marines.find(x=>String(x.edipi||'').trim()===ed);if(marine){marine.status='Vacated';marine.building='';marine.room='';marine.bed='';}state.assignments=(state.assignments||[]).map(a=>String(a.edipi||'').trim()===ed?{...a,status:'Vacated'}:a);state.turnovers=state.turnovers||[];state.turnovers.unshift({date:val('co_date')||today(),building:m.building,room:m.room,type:'Check-out',status:val('co_status'),notes:val('co_notes')});save();render()});
 
-Command support needed:
-${f.command || "None identified at this time. Use command support for resident access, cleanliness/disposal reminders, reporting discipline, or recurring resident-caused damage when supported by facts."}
-
-ISN / Government support needed:
-${f.isn || "None identified at this time. Use ISN/government support for owner clarification, vendor follow-up, escalation of aging items, or local SOP/PWS clarification."}
-
-Next 7 / 30 days:
-${f.next || "Next 7 days: continue official work-order follow-up, verify completed repairs, and monitor aged items.\nNext 30 days: identify recurring trends by building/category and refine preventive inspection rhythm."}
-
-5-minute brief line:
-Overall, the assigned buildings are assessed as ${status}. The local tracker shows ${stats.open.length} open item(s), ${stats.closed.length} completed item(s), ${stats.aging14.length} aged item(s) over 14 days, and an average completed resolution time of ${stats.avgResolutionText}. I am tracking official requests to closure and will elevate safety, habitability, security, and recurring issues requiring leadership visibility.
-
-Privacy note: This brief is generated from the personal no-PII tracker and does not replace official QSRMax/USMCMax, ISN, government, or local SOP reporting.`;
-}
-function renderBrief() {
-  const stats = workOrderStats();
-  const defaultStatus = statusFromStats(stats);
-  const agedRows = stats.aging14.map((i, idx) => `
-    <tr><td>${idx+1}</td><td>${escapeHTML(issueTitle(i))}</td><td>${escapeHTML(issueAgeText(i))}</td><td>${escapeHTML(i.status || "Open")}</td><td>${escapeHTML(i.wo || "")}</td><td>${escapeHTML(i.next || "")}</td></tr>
-  `).join("");
-  app.innerHTML = `
-    <div class="card">
-      <div class="kicker">Commander / ISN Brief Builder</div>
-      <div class="big">Auto-pulls from your tracker.</div>
-      <p class="muted">The brief now uses current/open and completed/closed tracker items to calculate average resolution time and flag aged items over 14 days.</p>
-      <div class="metric-grid">
-        <div class="metric"><div class="label">Current open</div><div class="num">${stats.open.length}</div></div>
-        <div class="metric"><div class="label">Completed</div><div class="num">${stats.closed.length}</div></div>
-        <div class="metric"><div class="label">Avg resolve</div><div class="num">${escapeHTML(stats.avgResolutionText)}</div></div>
-        <div class="metric"><div class="label">Aged 14+</div><div class="num">${stats.aging14.length}</div></div>
-      </div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>Aged over 14 days</h2>
-      <div class="brief-aged-list"><table><thead><tr><th>#</th><th>Issue</th><th>Age</th><th>Status</th><th>WO #</th><th>Next action</th></tr></thead><tbody>${agedRows || `<tr><td colspan="6">No aged 14+ day items in the local tracker.</td></tr>`}</tbody></table></div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <form id="briefForm" class="form-grid">
-        <label>Date<input name="date" type="date" value="${todayISO()}"></label>
-        <label>Status<select name="status"><option ${defaultStatus === "Green" ? "selected" : ""}>Green</option><option ${defaultStatus === "Amber" ? "selected" : ""}>Amber</option><option ${defaultStatus === "Red" ? "selected" : ""}>Red</option></select></label>
-        <label>Buildings covered<input name="buildings" type="text" value="${escapeHTML(defaultBuildingsCovered())}" placeholder="Bldg 1001, 1002, 1003"></label>
-        <label>Unit / audience<input name="audience" type="text" placeholder="ISN chain, Bn Cdr, SgtMaj, etc."></label>
-        <label class="full">BLUF override, optional<textarea name="bluf" placeholder="Leave blank to use auto-generated tracker BLUF."></textarea></label>
-        <label class="full">Command support needed<textarea name="command" placeholder="Access coordination, resident reminders, cleanliness, reporting discipline, etc."></textarea></label>
-        <label class="full">ISN/government support needed<textarea name="isn" placeholder="Escalation, owner clarification, vendor follow-up, local SOP, etc."></textarea></label>
-        <label class="full">Next 7/30 days<textarea name="next" placeholder="Leave blank to use standard next actions."></textarea></label>
-        <div class="full toolbar"><button type="submit">Generate Brief</button><button type="button" class="ghost" id="copyBrief">Copy</button><button type="button" class="ghost" id="emailBrief">Prepare Email</button><button type="button" class="ghost" id="exportBriefTxt">Export TXT</button><button type="button" class="ghost" id="printBrief">Print / Save PDF</button></div>
-      </form>
-      <textarea id="briefOutput" class="copybox" readonly placeholder="Generated brief will appear here."></textarea>
-    </div>
-  `;
-  const generate = () => {
-    const f = Object.fromEntries(new FormData(qs("#briefForm")).entries());
-    const out = commanderBriefText(f);
-    qs("#briefOutput").value = out;
-    return out;
-  };
-  qs("#briefForm").addEventListener("submit", e => { e.preventDefault(); generate(); });
-  qs("#copyBrief").addEventListener("click", () => copyText(qs("#briefOutput").value || generate(), "Brief"));
-  qs("#emailBrief").addEventListener("click", () => prepareMail(`Building Manager Update - ${todayISO()}`, qs("#briefOutput").value || generate()));
-  qs("#exportBriefTxt").addEventListener("click", async () => { if (await requirePinForExport("export the commander brief")) downloadText(`bm-commander-brief-${todayISO()}.txt`, qs("#briefOutput").value || generate()); });
-  qs("#printBrief").addEventListener("click", () => { if (!qs("#briefOutput").value) generate(); window.print(); });
-  generate();
-}
-function firstLine(t){ return (t || "").split(/\n/).map(x=>x.trim()).filter(Boolean)[0] || ""; }
-
-function checklistText() {
-  return (DEFAULT_CHECKLISTS || []).map(cl => {
-    const items = cl.items.map((item, idx) => `- ${state.checklist[checklistKey(cl.id, idx)] ? "[x]" : "[ ]"} ${item}`).join("\n");
-    return `${cl.title}\n${items}`;
-  }).join("\n\n");
-}
-function quickCardsText() {
-  return (QUICK_CARDS || []).map(c => `${c.title}\nLevel: ${c.level}\nDo:\n${(c.do||[]).map(x=>`- ${x}`).join("\n")}\nNotify:\n${(c.notify||[]).map(x=>`- ${x}`).join("\n")}\nDo not:\n${(c.dont||[]).map(x=>`- ${x}`).join("\n")}`).join("\n\n");
-}
-function binderSectionsText() {
-  return (BINDER_SECTIONS || []).map(s => `${s.title}\n${stripHTML(s.html)}`).join("\n\n---\n\n");
-}
-function referencesText() {
-  return (REFERENCES || []).map(r => `- ${r.title}: ${r.covers}\n  ${r.url}`).join("\n");
-}
-function fullBinderText() {
-  const stats = workOrderStats();
-  return `BM Battle Binder Full E-Binder Copy
-Exported: ${new Date().toLocaleString()}
-Version: 1.6
-
-Purpose:
-Personal electronic binder for Building Manager operations. Official reporting remains through QSRMax/USMCMax or approved local processes.
-
-Local tracker summary:
-- Open/current items: ${stats.open.length}
-- Completed/closed items: ${stats.closed.length}
-- Emergency/Urgent open items: ${stats.urgent.length}
-- Aged 14+ days: ${stats.aging14.length}
-- Average resolution for completed items: ${stats.avgResolutionText}
-
-Commander / ISN brief generated from tracker:
-${commanderBriefText({date: todayISO(), buildings: defaultBuildingsCovered(), audience: "ISN / Command"})}
-
-================ QUICK REACTION CARDS ================
-${quickCardsText()}
-
-================ BINDER TABS ================
-${binderSectionsText()}
-
-================ CHECKLISTS ================
-${checklistText()}
-
-================ POCs AND MANAGED BUILDINGS ================
-${masterDirectoryText()}
-
-================ REFERENCES ================
-${referencesText()}
-
-Privacy note: This export may contain work contact information and local tracker notes. Store it securely. Do not enter resident PII, medical information, disciplinary allegations, CAC/DBIDS data, or sensitive security details in this personal app.`;
-}
-async function exportFullBinderTxt() {
-  if (!(await requirePinForExport("export the full e-binder"))) return;
-  downloadText(`bm-full-e-binder-${todayISO()}.txt`, fullBinderText());
-}
-async function renderFullBinderPrint() {
-  if (!(await requirePinForExport("print or export the full e-binder"))) return;
-  const stats = workOrderStats();
-  app.innerHTML = `
-    <div class="toolbar">
-      <button class="ghost" onclick="renderBinderList()">← Back to binder tabs</button>
-      <button onclick="window.print()">Print / Save PDF</button>
-      <button class="ghost" onclick="exportFullBinderTxt()">Export TXT</button>
-    </div>
-    <div class="full-binder-doc">
-      <div class="card print-section">
-        <div class="kicker">Full E-Binder Copy</div>
-        <div class="big">Building Manager Battle Binder</div>
-        <p>Generated ${escapeHTML(new Date().toLocaleString())}. Personal tool only. Official reporting remains through QSRMax/USMCMax or approved local processes.</p>
-        <div class="metric-grid">
-          <div class="metric"><div class="label">Open</div><div class="num">${stats.open.length}</div></div>
-          <div class="metric"><div class="label">Completed</div><div class="num">${stats.closed.length}</div></div>
-          <div class="metric"><div class="label">Avg resolve</div><div class="num">${escapeHTML(stats.avgResolutionText)}</div></div>
-          <div class="metric"><div class="label">Aged 14+</div><div class="num">${stats.aging14.length}</div></div>
-        </div>
-      </div>
-      <div class="card print-section detail"><h1>Commander / ISN Brief</h1><pre class="copybox">${escapeHTML(commanderBriefText({date: todayISO(), buildings: defaultBuildingsCovered(), audience: "ISN / Command"}))}</pre></div>
-      <div class="card print-section detail"><h1>Quick Reaction Cards</h1>${QUICK_CARDS.map(c => `<h2>${escapeHTML(c.title)}</h2>${quickCardHTML(c)}`).join("")}</div>
-      ${BINDER_SECTIONS.map(s => `<div class="card print-section detail"><h1>${escapeHTML(s.title)}</h1>${s.html}</div>`).join("")}
-      <div class="card print-section detail"><h1>Interactive Checklist Status</h1><pre class="copybox">${escapeHTML(checklistText())}</pre></div>
-      <div class="card print-section detail"><h1>POCs and Managed Buildings</h1><pre class="copybox">${escapeHTML(masterDirectoryText())}</pre></div>
-      <div class="card print-section detail"><h1>Reference Library</h1>${REFERENCES.map(r => `<h2>${escapeHTML(r.title)}</h2>${refHTML(r)}`).join("")}</div>
-    </div>
-  `;
-}
-
-function refHTML(r) {
-  return `<div class="ref"><p>${escapeHTML(r.covers)}</p><p><a href="${escapeHTML(r.url)}" target="_blank" rel="noopener">Open reference ↗</a></p></div>`;
-}
-function renderReferences() {
-  app.innerHTML = `
-    <div class="card">
-      <div class="kicker">Reference Library</div>
-      <div class="big">Policy is the map. Local SOP is the route.</div>
-      <p class="muted">Use these links for orientation. Local MCIPAC/Camp Butler SOPs, ISN direction, and government customer guidance control daily execution.</p>
-    </div>
-    <div class="grid two" style="margin-top:16px">
-      ${REFERENCES.map(r => `<div class="card"><h2>${escapeHTML(r.title)}</h2>${refHTML(r)}</div>`).join("")}
-    </div>
-  `;
-}
-
-function lastBackupText() {
-  return state.settings.lastBackupAt ? new Date(state.settings.lastBackupAt).toLocaleString() : "No backup downloaded yet";
-}
-function nextBackupText() {
-  if (!state.settings.backupReminderEnabled) return "Reminder disabled";
-  const last = Date.parse(state.settings.lastBackupPromptAt || state.settings.lastBackupAt || new Date().toISOString());
-  const due = new Date(last + getBackupIntervalMs());
-  return due.toLocaleString();
-}
-function renderSettings() {
-  app.innerHTML = `
-    <div class="card">
-      <div class="kicker">Settings and Data</div>
-      <div class="big">Everything is local.</div>
-      <p>This app stores checklist marks, the no-PII issue log, POC directory, and building master list in this browser's localStorage. There is no server, no login, and no cloud sync in this version.</p>
-      <div class="notice"><b>Backup status:</b> Last backup: ${escapeHTML(lastBackupText())}. Next reminder: ${escapeHTML(nextBackupText())}.</div>
-      <div class="toolbar">
-        <button class="good" onclick="exportFullBackup()">One-Button Full Backup</button>
-        <button class="ghost" onclick="importData()">Restore Backup</button>
-        <button class="ghost" onclick="renderFullBinderPrint()">Print / Save Full E-Binder</button>
-        <button class="ghost" onclick="exportFullBinderTxt()">Export Full E-Binder TXT</button>
-        <button class="ghost" id="resetBackupTimer">Reset 2-Hour Timer</button>
-        <button class="danger" id="wipeAll">Wipe Local Data</button>
-      </div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>Display and space</h2>
-      <p class="muted">Use smaller text and compact density on desktop when you want more information on screen. The A− / A+ buttons in the top bar change this quickly.</p>
-      <form id="displaySettingsForm" class="form-grid">
-        <label>Font size<input name="fontSize" type="number" min="12" max="22" step="1" value="${escapeHTML(state.settings.fontSize || 15)}"></label>
-        <label>Screen density<select name="density"><option value="comfortable" ${state.settings.density !== "compact" ? "selected" : ""}>Comfortable</option><option value="compact" ${state.settings.density === "compact" ? "selected" : ""}>Compact</option></select></label>
-        <div class="full toolbar"><button type="submit">Save Display Settings</button><button type="button" class="ghost" id="fontMinusSettings">A−</button><button type="button" class="ghost" id="fontPlusSettings">A+</button></div>
-      </form>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>Backup reminder</h2>
-      <p class="muted">The app will prompt you to download a full backup every 2 hours while it is open. If the app/browser is closed, the reminder appears the next time you open the app after the interval has passed.</p>
-      <form id="backupSettingsForm" class="form-grid">
-        <label>Reminder<select name="backupReminderEnabled"><option value="true" ${state.settings.backupReminderEnabled ? "selected" : ""}>Enabled</option><option value="false" ${!state.settings.backupReminderEnabled ? "selected" : ""}>Disabled</option></select></label>
-        <label>Prompt every hours<input name="backupReminderHours" type="number" min="0.25" step="0.25" value="${escapeHTML(state.settings.backupReminderHours || 2)}"></label>
-        <div class="full toolbar"><button type="submit">Save Backup Settings</button></div>
-      </form>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>PIN lock</h2>
-      <p class="muted">This is a local privacy lock for this browser. It prevents casual access and requires PIN verification before exporting data. It is not full-data encryption.</p>
-      <div class="notice"><b>Status:</b> ${isPinConfigured() ? "PIN enabled" : "PIN not set"}. Auto-lock: ${escapeHTML(state.settings.pinAutoLockMinutes || 15)} minute(s).</div>
-      ${!isPinConfigured() ? `
-        <form id="setPinForm" class="form-grid">
-          <label>New 4-digit PIN<input name="pin" type="password" inputmode="numeric" maxlength="4" placeholder="1234"></label>
-          <label>Confirm PIN<input name="confirm" type="password" inputmode="numeric" maxlength="4" placeholder="1234"></label>
-          <label>Auto-lock minutes<input name="pinAutoLockMinutes" type="number" min="1" step="1" value="${escapeHTML(state.settings.pinAutoLockMinutes || 15)}"></label>
-          <div class="full toolbar"><button type="submit">Enable PIN</button></div>
-        </form>` : `
-        <form id="changePinForm" class="form-grid">
-          <label>Current PIN<input name="current" type="password" inputmode="numeric" maxlength="4"></label>
-          <label>New PIN<input name="pin" type="password" inputmode="numeric" maxlength="4"></label>
-          <label>Confirm New PIN<input name="confirm" type="password" inputmode="numeric" maxlength="4"></label>
-          <label>Auto-lock minutes<input name="pinAutoLockMinutes" type="number" min="1" step="1" value="${escapeHTML(state.settings.pinAutoLockMinutes || 15)}"></label>
-          <div class="full toolbar"><button type="submit">Change PIN / Auto-lock</button><button type="button" class="ghost" id="lockNowFromSettings">Lock Now</button><button type="button" class="danger" id="disablePinBtn">Disable PIN</button></div>
-        </form>`}
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>Install notes</h2>
-      <ul>
-        <li>Opening <b>index.html</b> directly works for search and local tracking.</li>
-        <li>For home-screen install/offline PWA behavior, serve the folder over HTTPS, GitHub Pages, Netlify, or local server.</li>
-        <li>Keep the app personal unless ISN/government leadership approves wider use.</li>
-      </ul>
-    </div>
-  `;
-  qs("#displaySettingsForm").addEventListener("submit", e => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target).entries());
-    state.settings.fontSize = clampFontSize(f.fontSize || 15);
-    state.settings.density = f.density === "compact" ? "compact" : "comfortable";
-    saveState();
-    renderSettings();
-  });
-  qs("#fontMinusSettings").addEventListener("click", () => changeFontSize(-1));
-  qs("#fontPlusSettings").addEventListener("click", () => changeFontSize(1));
-  qs("#backupSettingsForm").addEventListener("submit", e => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target).entries());
-    state.settings.backupReminderEnabled = f.backupReminderEnabled === "true";
-    state.settings.backupReminderHours = Math.max(0.25, Number(f.backupReminderHours || 2));
-    state.settings.lastBackupPromptAt = new Date().toISOString();
-    saveState();
-    renderSettings();
-  });
-  const setPinForm = qs("#setPinForm");
-  if (setPinForm) setPinForm.addEventListener("submit", async e => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target).entries());
-    if (!/^\d{4}$/.test(f.pin || "") || f.pin !== f.confirm) { alert("Enter matching 4-digit PINs."); return; }
-    state.settings.pinAutoLockMinutes = Math.max(1, Number(f.pinAutoLockMinutes || 15));
-    await setNewPin(f.pin);
-    alert("PIN enabled. Exports will now require PIN verification.");
-    renderSettings();
-  });
-  const changePinForm = qs("#changePinForm");
-  if (changePinForm) changePinForm.addEventListener("submit", async e => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target).entries());
-    if (!(await verifyCurrentPin(f.current || ""))) { alert("Current PIN is incorrect."); return; }
-    state.settings.pinAutoLockMinutes = Math.max(1, Number(f.pinAutoLockMinutes || 15));
-    if ((f.pin || "") || (f.confirm || "")) {
-      if (!/^\d{4}$/.test(f.pin || "") || f.pin !== f.confirm) { alert("Enter matching 4-digit new PINs."); return; }
-      await setNewPin(f.pin);
-      alert("PIN changed.");
-    } else {
-      saveState();
-      resetAutoLockTimer();
-      alert("Auto-lock setting saved.");
-    }
-    renderSettings();
-  });
-  const lockNowFromSettings = qs("#lockNowFromSettings");
-  if (lockNowFromSettings) lockNowFromSettings.addEventListener("click", lockApp);
-  const disablePinBtn = qs("#disablePinBtn");
-  if (disablePinBtn) disablePinBtn.addEventListener("click", async () => {
-    const ok = await pinModal("Enter your PIN to disable the PIN lock.", "Disable PIN");
-    if (!ok) return;
-    if (!confirm("Disable PIN protection on this browser?")) return;
-    state.settings.pinEnabled = false;
-    state.settings.pinHash = "";
-    state.settings.pinSalt = "";
-    saveState();
-    isUnlocked = true;
-    updateLockButton();
-    alert("PIN disabled.");
-    renderSettings();
-  });
-  qs("#resetBackupTimer").addEventListener("click", () => {
-    state.settings.lastBackupPromptAt = new Date().toISOString();
-    saveState();
-    renderSettings();
-    alert("Backup reminder timer reset.");
-  });
-  qs("#wipeAll").addEventListener("click", () => {
-    if(confirm("Wipe all local app data on this device?")) {
-      localStorage.removeItem(storageKey);
-      location.reload();
-    }
-  });
-}
-
-function getBackupIntervalMs() {
-  const hours = Math.max(0.25, Number(state.settings.backupReminderHours || 2));
-  return hours * 60 * 60 * 1000;
-}
-function checkBackupReminder(force=false) {
-  if (!state.settings.backupReminderEnabled) return;
-  const now = Date.now();
-  if (!state.settings.lastBackupPromptAt && !state.settings.lastBackupAt) {
-    state.settings.lastBackupPromptAt = new Date().toISOString();
-    saveState();
-    return;
-  }
-  const last = Date.parse(state.settings.lastBackupPromptAt || state.settings.lastBackupAt || new Date().toISOString());
-  if (!force && now - last < getBackupIntervalMs()) return;
-  state.settings.lastBackupPromptAt = new Date().toISOString();
-  saveState();
-  const hours = state.settings.backupReminderHours || 2;
-  const yes = confirm(`Backup reminder: It has been about ${hours} hour(s). Download a full backup now?`);
-  if (yes) exportFullBackup();
-}
-function startBackupReminder() {
-  setTimeout(() => checkBackupReminder(false), 2500);
-  setInterval(() => checkBackupReminder(false), 60 * 1000);
-}
-
-window.addEventListener("beforeinstallprompt", e => {
-  e.preventDefault();
-  deferredPrompt = e;
-  qs("#installBtn").classList.remove("hidden");
-});
-qs("#installBtn").addEventListener("click", async () => {
-  if(!deferredPrompt) return;
-  deferredPrompt.prompt();
-  await deferredPrompt.userChoice;
-  deferredPrompt = null;
-  qs("#installBtn").classList.add("hidden");
-});
-
-if ("serviceWorker" in navigator && location.protocol !== "file:") {
-  navigator.serviceWorker.register("./service-worker.js").catch(()=>{});
-}
-
-qs("#decreaseFontBtn")?.addEventListener("click", () => changeFontSize(-1));
-qs("#increaseFontBtn")?.addEventListener("click", () => changeFontSize(1));
-qs("#fullBinderBtn")?.addEventListener("click", () => renderFullBinderPrint());
-qs("#lockNowBtn")?.addEventListener("click", lockApp);
-setupAutoLockActivityWatch();
-applyDisplaySettings();
-updateStorageStatus();
-render();
-if (isPinConfigured() && !isUnlocked) showLockScreen();
-else resetAutoLockTimer();
-startBackupReminder();
+by('addCCIR',()=>{state.ccirs.unshift({category:val('cc_category'),trigger:val('cc_trigger'),notify:val('cc_notify'),urgency:val('cc_urgency'),oprep:val('cc_oprep'),info:val('cc_info'),notes:val('cc_notes')+' '+val('cc_upload')});save();render()}); by('build5w',()=>{document.getElementById('fiveWOut').value=build5WText()}); by('copy5w',()=>copy(val('fiveWOut')||build5WText())); by('save5w',save5WRecord); by('buildCommandBrief',()=>{document.getElementById('commandBriefOut').value=commandBriefText()}); by('copyCommandBrief',()=>copy(val('commandBriefOut')||commandBriefText())); by('downloadCommandBrief',()=>secureDownload('command-brief.txt',val('commandBriefOut')||commandBriefText())); by('buildReport',()=>{document.getElementById('reportOut').value=buildReport()}); by('copyReport',()=>copy(val('reportOut')||buildReport())); by('downloadReport',()=>secureDownload('bm-report.txt',val('reportOut')||buildReport())); by('addContractor',()=>{state.contractors.unshift({role:val('ct_role'),name:val('ct_name'),lead:val('ct_lead'),bldgs:val('ct_bldgs'),idCard:val('ct_id'),loa:val('ct_loa'),clearance:val('ct_clearance'),vehicle:val('ct_vehicle'),sofa:val('ct_sofa'),dependents:val('ct_dep'),notes:val('ct_notes')});save();render()}); by('exportContractors',()=>secureDownload('isn-contractor-control.csv',csv(state.contractors)));  by('saveHandbook',()=>{state.handbook.text=val('hb_text');save();alert('Saved.')}); by('addRoomInv',()=>{state.roomInventory.unshift({date:today(),building:val('ri_bldg'),room:val('ri_room'),item:val('ri_item'),expected:val('ri_exp'),present:val('ri_pres'),condition:val('ri_cond'),tag:val('ri_tag'),notes:val('ri_notes')});save();render()}); by('addBldgInv',()=>{state.buildingInventory.unshift({date:today(),building:val('bi_bldg'),area:val('bi_area'),item:val('bi_item'),idtag:val('bi_tag'),qty:val('bi_qty'),owner:val('bi_owner'),condition:val('bi_cond'),notes:val('bi_notes')});save();render()}); by('addTurnover',()=>{state.turnovers.unshift({date:val('to_date'),building:val('to_bldg'),room:val('to_room'),type:val('to_type'),status:val('to_status'),notes:val('to_notes')});save();render()}); by('saveResident',()=>{state.residentGuide={maintenanceLink:val('rg_maint'),trashRules:val('rg_trash'),recyclingRules:val('rg_recycle'),bulkTrash:val('rg_bulk'),policeCall:val('rg_police')};save();render()}); by('copyResident',()=>copy(residentText())); by('saveDisplay',()=>{state.settings.fontSize=Math.min(56,Math.max(16,Number(val('setFont'))||20));save();applySettings();render()}); by('savePin',()=>{state.settings.pinEnabled=document.getElementById('pinEnabled').checked;state.settings.pin=val('pinSet');save();render()}); by('clearPin',clearPin); by('backupAll',()=>secureDownload('bm-battle-binder-v2-9-1-backup-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',JSON.stringify({version:'2.9.1',state},null,2))); by('backupEncrypted',encryptedBackup); let rr=document.getElementById('restoreFile'); if(rr)rr.onchange=e=>restore(e.target.files[0]); let re=document.getElementById('restoreEncryptedFile'); if(re)re.onchange=e=>restoreEncrypted(e.target.files[0]); by('showPrivacy',showPrivacy); by('startFresh',clearAllData); }
+function searchAll(t){t=(t||'').toLowerCase(); if(!t)return'<p class="muted">Type to search all records.</p>';let pools=[['Marine',state.marines],['Assignment',state.assignments],['Work Order',state.workOrders],['Room',state.rooms],['CCIR',state.ccirs],['Contractor',state.contractors],['Room Inventory',state.roomInventory],['Building Inventory',state.buildingInventory]];let hits=[];for(let [type,arr] of pools){arr.forEach(x=>{let s=JSON.stringify(x).toLowerCase(); if(s.includes(t))hits.push(`<div class="item"><b>${type}</b><pre class="small" style="white-space:pre-wrap">${esc(JSON.stringify(x,null,2))}</pre></div>`)})}return hits.slice(0,25).join('')||'<p class="muted">No results.</p>'}
+function restore(file){if(!file)return;let r=new FileReader();r.onload=()=>{try{let o=JSON.parse(r.result);state=merge(ds(),o.state||o);save();render();alert('Restored.')}catch(e){alert('Restore failed.')}};r.readAsText(file)}
+function clearAllData(){let backupMsg='This will delete ALL locally saved BM Battle Binder data in this browser.\n\nIt cannot be undone unless you have a backup.\n\nType DELETE to continue:';let typed=prompt(backupMsg);if(typed!=='DELETE'){alert('Start Fresh cancelled.');return}try{let remove=[];for(let i=0;i<localStorage.length;i++){let k=localStorage.key(i);if(k&&k.indexOf('bmBinderApp.')===0)remove.push(k)}remove.forEach(k=>localStorage.removeItem(k));}catch(e){}state=ds();state.settings.privacyAck=true;save();applySettings();let lock=document.getElementById('lock');if(lock)lock.classList.add('hidden');let modal=document.getElementById('settingsModal');if(modal)modal.classList.add('hidden');render();alert('All app data was deleted. You are starting fresh.')}
+function clearPin(){state.settings.pinEnabled=false;state.settings.pin='';save();document.getElementById('lock').classList.add('hidden');alert('PIN reset only. App records kept.')} function showPrivacy(){document.getElementById('privacyModal').classList.remove('hidden')} by('privacyAccept',()=>{if(!document.getElementById('privacyAckBox').checked){alert('Check acknowledgement first.');return}state.settings.privacyAck=true;save();document.getElementById('privacyModal').classList.add('hidden')}); by('privacyCancel',()=>document.getElementById('privacyModal').classList.add('hidden'));
+safeClick('fontMinus',()=>{state.settings.fontSize=Math.max(16,(state.settings.fontSize||20)-1);save();applySettings();render()});safeClick('fontPlus',()=>{state.settings.fontSize=Math.min(56,(state.settings.fontSize||20)+1);save();applySettings();render()});safeClick('backupBtn',()=>secureDownload('bm-battle-binder-v2-9-1-backup-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',JSON.stringify({version:'2.9.1',state},null,2)));safeClick('lockBtn',()=>{if(state.settings.pinEnabled)document.getElementById('lock').classList.remove('hidden');else alert('PIN is not enabled. Use the cog wheel Settings.')});safeClick('settingsCog',openSettings);safeClick('settingsClose',closeSettings);safeClick('collapseNav',()=>{let s=document.getElementById('sidebar'); let a=document.getElementById('appRoot'); if(s)s.classList.toggle('collapsed'); if(a)a.classList.toggle('navCollapsed')});document.getElementById('unlockBtn').onclick=()=>{if(document.getElementById('pinInput').value===state.settings.pin){document.getElementById('lock').classList.add('hidden');document.getElementById('pinMsg').textContent=''}else document.getElementById('pinMsg').textContent='Incorrect PIN.'};document.getElementById('resetPinOnly').onclick=clearPin;document.getElementById('pinInput').onkeydown=e=>{if(e.key==='Enter')document.getElementById('unlockBtn').click()}; if(!state.settings.privacyAck)showPrivacy(); if(state.settings.pinEnabled)document.getElementById('lock').classList.remove('hidden'); render();
+})();
